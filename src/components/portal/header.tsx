@@ -20,18 +20,6 @@ const menuItems = [
   { title: "Dados Abertos", href: "/dados-abertos", icon: Database },
 ]
 
-const WEATHER_URL = "https://api.open-meteo.com/v1/forecast?latitude=-3.35417&longitude=-64.71111&current=temperature_2m,weather_code&timezone=America%2FManaus"
-
-function descricaoClima(codigo: number | undefined) {
-  if (codigo === 0) return "Céu limpo"
-  if (codigo !== undefined && codigo <= 3) return "Parcialmente nublado"
-  if (codigo !== undefined && codigo <= 48) return "Neblina"
-  if (codigo !== undefined && codigo <= 67) return "Chuva"
-  if (codigo !== undefined && codigo <= 82) return "Pancadas de chuva"
-  if (codigo !== undefined && codigo >= 95) return "Trovoadas"
-  return "Clima em Tefé"
-}
-
 function rotuloUltimaAtualizacao(valor: string | null | undefined): string | null {
   if (!valor) return null
 
@@ -85,6 +73,7 @@ export default function Header({ config, ultimaAtualizacao, horariosAtualizacao 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [temperatura, setTemperatura] = useState<number | null>(null)
   const [condicao, setCondicao] = useState("Clima em Tefé")
+  const [fonteClima, setFonteClima] = useState<string | null>(null)
   const [anoPersistido, setAnoPersistido] = useState(searchParams.get('ano') || '')
   const anoGlobal = searchParams.get('ano') || anoPersistido
 
@@ -111,16 +100,19 @@ export default function Header({ config, ultimaAtualizacao, horariosAtualizacao 
   useEffect(() => {
     const controller = new AbortController()
 
-    fetch(WEATHER_URL, { signal: controller.signal })
+    fetch("/api/clima", { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error("Não foi possível consultar o clima")
-        return response.json() as Promise<{ current?: { temperature_2m?: number; weather_code?: number } }>
+        return response.json() as Promise<{
+          clima?: { temperatura?: number; condicao?: string; fonte?: string }
+        }>
       })
       .then((data) => {
-        if (typeof data.current?.temperature_2m === "number") {
-          setTemperatura(Math.round(data.current.temperature_2m))
+        if (typeof data.clima?.temperatura === "number") {
+          setTemperatura(data.clima.temperatura)
         }
-        setCondicao(descricaoClima(data.current?.weather_code))
+        if (data.clima?.condicao) setCondicao(data.clima.condicao)
+        if (data.clima?.fonte) setFonteClima(data.clima.fonte)
       })
       .catch((error: unknown) => {
         if (!(error instanceof DOMException && error.name === "AbortError")) {
@@ -190,7 +182,7 @@ export default function Header({ config, ultimaAtualizacao, horariosAtualizacao 
 
               <div
                 className="flex items-center gap-2 px-1 py-2 text-institutional"
-                title={`${condicao}${temperatura === null ? "" : `, ${temperatura}°C`}`}
+                title={`${condicao}${temperatura === null ? "" : `, ${temperatura}°C`}${fonteClima ? ` · Dados meteorológicos: ${fonteClima}` : ""}`}
                 aria-label={`${condicao} em Tefé${temperatura === null ? "" : `, ${temperatura} graus Celsius`}`}
               >
                 <CloudSun className="h-6 w-6 text-gold" aria-hidden="true" />

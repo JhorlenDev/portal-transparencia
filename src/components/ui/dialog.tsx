@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { createPortal } from "react-dom"
 import { X } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -11,24 +12,25 @@ interface DialogProps {
 }
 
 export function Dialog({ open, onOpenChange, children }: DialogProps) {
-  if (!open) return null
+  if (!open || typeof document === "undefined") return null
 
   type DialogChildProps = { onClose?: () => void }
-  
-  return (
+
+  return createPortal(
     <>
       <div 
-        className="fixed inset-0 bg-black/50 z-50"
+        className="fixed inset-0 z-[100] bg-black/50"
         onClick={() => onOpenChange(false)}
       />
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
+      <div className="pointer-events-none fixed inset-0 z-[101] flex items-center justify-center p-4">
         <div className="pointer-events-auto w-full flex justify-center">
           {React.Children.map(children, (child) => 
             React.isValidElement<DialogChildProps>(child) ? React.cloneElement(child, { onClose: () => onOpenChange(false) }) : child
           )}
         </div>
       </div>
-    </>
+    </>,
+    document.body,
   )
 }
 

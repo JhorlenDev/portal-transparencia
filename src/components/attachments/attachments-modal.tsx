@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useState } from "react"
+import { createPortal } from "react-dom"
 import { Paperclip, Eye } from "lucide-react"
 
 export interface Attachment {
@@ -18,11 +19,11 @@ interface AttachmentsModalProps {
 }
 
 export function AttachmentsModal({ anexos, isOpen, onClose }: AttachmentsModalProps) {
-  if (!isOpen || anexos.length === 0) return null
-  
-  return (
+  if (!isOpen || anexos.length === 0 || typeof document === "undefined") return null
+
+  return createPortal(
     <div 
-      className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center"
+      className="fixed inset-0 z-[101] flex items-center justify-center bg-black/50"
       onClick={onClose}
     >
       <div 
@@ -60,7 +61,8 @@ export function AttachmentsModal({ anexos, isOpen, onClose }: AttachmentsModalPr
           ))}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
