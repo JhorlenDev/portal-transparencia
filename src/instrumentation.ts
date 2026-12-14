@@ -7,5 +7,8 @@ export async function register() {
 
     const { iniciarAgendadorFiorilli } = await import('./lib/fiorilli/agendador')
     iniciarAgendadorFiorilli()
+
+    const { iniciarAgendadorSip } = await import('./lib/sip/agendador')
+    iniciarAgendadorSip()
   }
 }

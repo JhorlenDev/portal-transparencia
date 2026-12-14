@@ -69,11 +69,12 @@ export function FilterBar({
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
+  const statusParam = page === 'servidores' ? 'vinculo' : 'status'
   
   const [search, setSearch] = useState(searchParams.get("q") || "")
   const [ano, setAno] = useState(searchParams.get("ano") || years[0]?.toString() || "")
   const [categoria, setCategoria] = useState(searchParams.get("categoria") || "")
-  const [status, setStatus] = useState(searchParams.get("status") || "")
+  const [status, setStatus] = useState(searchParams.get(statusParam) || "")
   const [valoresExtras, setValoresExtras] = useState<Record<string, string>>(() =>
     Object.fromEntries(extras.map((e) => [e.param, searchParams.get(e.param) || ""]))
   )
@@ -81,6 +82,7 @@ export function FilterBar({
   const [showClearConfirm, setShowClearConfirm] = useState(false)
   const [menuExportacao, setMenuExportacao] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const ultimaBuscaEnviada = useRef(searchParams.get('q') || '')
   const [isPending, startTransition] = useTransition()
 
   const applyFilters = useCallback((next?: Partial<{ search: string; ano: string; categoria: string; status: string; extras: Record<string, string> }>) => {
@@ -92,12 +94,14 @@ export function FilterBar({
     const nextStatus = next?.status ?? status
     const nextExtras = next?.extras ?? valoresExtras
 
-    if (nextSearch && nextSearch.length >= 3) params.set("q", nextSearch)
+    if (nextSearch.trim()) params.set("q", nextSearch.trim())
     if (nextAno) params.set("ano", nextAno)
     if (nextCategoria) params.set("categoria", nextCategoria)
-    if (nextStatus) params.set("status", nextStatus)
-    const fase = searchParams.get("fase")
-    if (fase) params.set("fase", fase)
+    if (nextStatus) params.set(statusParam, nextStatus)
+    for (const param of ['fase', 'ordenar', 'ordem']) {
+      const valor = searchParams.get(param)
+      if (valor) params.set(param, valor)
+    }
     for (const [param, valor] of Object.entries(nextExtras)) {
       if (valor.trim()) params.set(param, valor.trim())
     }
@@ -107,16 +111,17 @@ export function FilterBar({
       router.push(queryString ? `${pathname}?${queryString}` : pathname)
     })
     setIsFiltering(false)
-  }, [search, ano, categoria, status, valoresExtras, pathname, router, searchParams])
+  }, [search, ano, categoria, status, valoresExtras, pathname, router, searchParams, statusParam])
 
   useEffect(() => {
-    if (search.length >= 3) {
-      const timeout = setTimeout(() => {
-        applyFilters({ search })
-      }, 500)
-      return () => clearTimeout(timeout)
-    }
-  }, [search, applyFilters])
+    const termo = search.trim()
+    if (termo === (searchParams.get('q') || '') || termo === ultimaBuscaEnviada.current) return
+    const timeout = setTimeout(() => {
+      ultimaBuscaEnviada.current = termo
+      applyFilters({ search: termo })
+    }, 300)
+    return () => clearTimeout(timeout)
+  }, [search, searchParams, applyFilters])
 
   useEffect(() => {
     if (!menuExportacao) return
@@ -135,12 +140,11 @@ export function FilterBar({
 
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSearch(e.target.value)
-    // Busca apagada: volta a listagem sem o termo anterior.
-    if (e.target.value === "" && searchParams.get("q")) applyFilters({ search: "" })
   }
 
   const handleAnoChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setAno(e.target.value)
+    setSearch("")
     const params = new URLSearchParams(searchParams.toString())
     if (e.target.value) {
       params.set("ano", e.target.value)
@@ -150,6 +154,7 @@ export function FilterBar({
     params.delete("q")
     params.delete("categoria")
     params.delete("status")
+    params.delete("vinculo")
     params.delete("page")
     // As opcoes dos filtros extras (ex.: orgaos) mudam de um ano para outro.
     for (const extra of extras) params.delete(extra.param)
@@ -199,7 +204,7 @@ export function FilterBar({
     if (search) params.set("q", search)
     if (ano) params.set("ano", ano)
     if (categoria) params.set("categoria", categoria)
-    if (status) params.set("status", status)
+    if (status) params.set(statusParam, status)
     const fase = searchParams.get("fase")
     if (fase) params.set("fase", fase)
     for (const [param, valor] of Object.entries(valoresExtras)) {
@@ -218,21 +223,33 @@ export function FilterBar({
 
   return (
     <>
-      <div className="mb-6 rounded-xl border border-border-subtle bg-white p-4 shadow-[0_1px_3px_rgba(18,52,91,0.06)]">
+      <div className="mb-6 rounded-2xl bg-white p-3 shadow-[0_8px_28px_rgba(18,52,91,0.07)] sm:p-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-center">
           {leading && <div className="shrink-0 md:border-r md:border-border-subtle md:pr-4">{leading}</div>}
           <div className="flex-1 flex gap-2 flex-wrap">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+            <div className={`group relative min-w-[220px] flex-1 rounded-xl bg-slate-100/90 transition-all focus-within:bg-white ${page === 'servidores' ? 'focus-within:shadow-[0_5px_16px_rgba(18,52,91,0.10)]' : 'focus-within:shadow-[inset_0_0_0_1px_rgba(22,119,184,0.32),0_6px_18px_rgba(18,52,91,0.07)]'}`}>
+              <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-digital transition-transform group-focus-within:scale-110" aria-hidden="true" />
               <Input
                 type="search"
                 placeholder={searchPlaceholder}
                 value={search}
                 onChange={handleSearchChange}
-                className="pl-10"
+                aria-label={searchPlaceholder}
+                autoComplete="off"
+                className="h-11 border-0 bg-transparent pl-10 pr-16 shadow-none outline-none placeholder:text-slate-500 focus-visible:border-0 focus-visible:!outline-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:hidden"
               />
               {(isFiltering || isPending || isLoading) && (
-                <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-digital" />
+                <Loader2 className="absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-digital" aria-label="Filtrando" />
+              )}
+              {search && !(isFiltering || isPending || isLoading) && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-full p-1 text-slate-400 transition hover:bg-white hover:text-red-600"
+                  aria-label="Limpar busca"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
               )}
             </div>
 

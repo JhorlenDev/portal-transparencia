@@ -966,7 +966,11 @@ export interface ServidoresFilters {
   vinculo?: string
   search?: string
   lotacao?: string
+  ordenar?: string
+  ordem?: string
 }
+
+export const SERVIDORES_CAMPOS_ORDENACAO = ['nome', 'cargo', 'lotacao', 'vinculo', 'mesReferencia', 'remuneracaoBruta', 'remuneracaoLiquida'] as const
 
 export async function getServidores(filters?: ServidoresFilters) {
   const year = filters?.anoReferencia || new Date().getFullYear()
@@ -984,7 +988,11 @@ export async function getServidores(filters?: ServidoresFilters) {
     where.OR = [
       { nome: { contains: filters.search } },
       { matricula: { contains: filters.search } },
-      { cargo: { contains: filters.search } }
+      { cargo: { contains: filters.search } },
+      { funcao: { contains: filters.search } },
+      { lotacao: { contains: filters.search } },
+      { orgaoNome: { contains: filters.search } },
+      { vinculo: { contains: filters.search } }
     ]
   }
   
@@ -998,6 +1006,7 @@ export async function getServidoresPage(filters?: ServidoresFilters, paginationI
   const year = filters?.anoReferencia || new Date().getFullYear()
   const where: Prisma.ServidorWhereInput = { anoReferencia: year }
   const pagination = getPagination(paginationInput)
+  const ordem = ordenacao(SERVIDORES_CAMPOS_ORDENACAO, filters?.ordenar, filters?.ordem) ?? { nome: 'asc' as const }
 
   if (filters?.vinculo) {
     where.vinculo = filters.vinculo
@@ -1011,14 +1020,18 @@ export async function getServidoresPage(filters?: ServidoresFilters, paginationI
     where.OR = [
       { nome: { contains: filters.search } },
       { matricula: { contains: filters.search } },
-      { cargo: { contains: filters.search } }
+      { cargo: { contains: filters.search } },
+      { funcao: { contains: filters.search } },
+      { lotacao: { contains: filters.search } },
+      { orgaoNome: { contains: filters.search } },
+      { vinculo: { contains: filters.search } }
     ]
   }
 
   const [servidores, total] = await Promise.all([
     getEntityWithAnexos('servidor', prisma.servidor.findMany({
       where,
-      orderBy: { nome: 'asc' },
+      orderBy: [ordem, { id: 'asc' }],
       skip: pagination.skip,
       take: pagination.take,
     })),

@@ -10,6 +10,7 @@
     "db:seed": "npx tsx prisma/seed.ts",
     "db:studio": "npx prisma studio",
     "test:fiorilli": "npx tsx scripts/test-fiorilli.ts",
+    "sync:sip": "npx tsx scripts/sip-sync.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

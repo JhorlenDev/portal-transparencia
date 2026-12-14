@@ -18,14 +18,21 @@ const statuses = [
 ]
 
 interface PageProps {
-  searchParams: Promise<{ q?: string; ano?: string; vinculo?: string; lotacao?: string; page?: string; limit?: string }>
+  searchParams: Promise<{ q?: string; ano?: string; vinculo?: string; lotacao?: string; ordenar?: string; ordem?: string; page?: string; limit?: string }>
 }
 
 async function ServidoresWrapper({ searchParams }: PageProps) {
   const params = await searchParams
   const currentYear = parseInt(params.ano || String(new Date().getFullYear()))
   const [servidoresPage, stats] = await Promise.all([
-    getServidoresPage({ anoReferencia: currentYear, search: params.q || undefined, vinculo: params.vinculo || undefined, lotacao: params.lotacao || undefined }, parsePaginationParams(params)),
+    getServidoresPage({
+      anoReferencia: currentYear,
+      search: params.q || undefined,
+      vinculo: params.vinculo || undefined,
+      lotacao: params.lotacao || undefined,
+      ordenar: params.ordenar || undefined,
+      ordem: params.ordem || undefined,
+    }, parsePaginationParams(params)),
     getServidoresStats(currentYear)
   ])
 
@@ -35,7 +42,7 @@ async function ServidoresWrapper({ searchParams }: PageProps) {
 export async function generateMetadata({
   searchParams
 }: {
-  searchParams: Promise<{ q?: string; ano?: string; vinculo?: string; lotacao?: string; page?: string; limit?: string }>
+  searchParams: Promise<{ q?: string; ano?: string; vinculo?: string; lotacao?: string; ordenar?: string; ordem?: string; page?: string; limit?: string }>
 }): Promise<Metadata> {
   const params = await searchParams
   const baseTitle = "Servidores Públicos"
@@ -78,7 +85,7 @@ export default function Servidores({ searchParams }: PageProps) {
         years={years}
         statuses={statuses}
         leading={<CompactPageTitle icon={<Users className="h-5 w-5" />} title="Servidores" description="Quadro de pessoal municipal" />}
-        searchPlaceholder="Buscar por nome, matrícula ou cargo..."
+        searchPlaceholder="Buscar nome, matrícula, cargo, lotação ou vínculo..."
       />
 
       <Suspense fallback={<PageSkeleton />}>

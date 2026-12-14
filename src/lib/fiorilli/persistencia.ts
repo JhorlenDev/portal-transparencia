@@ -38,9 +38,9 @@ interface DelegateFiorilli {
   deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
 }
 
-type ModeloFiorilli = 'despesa' | 'receita' | 'licitacao' | 'contrato' | 'diaria' | 'transferencia'
+type ModeloIntegracao = 'despesa' | 'receita' | 'licitacao' | 'contrato' | 'diaria' | 'transferencia' | 'servidor'
 
-function delegate(modelo: ModeloFiorilli): DelegateFiorilli {
+function delegate(modelo: ModeloIntegracao): DelegateFiorilli {
   return prisma[modelo] as unknown as DelegateFiorilli
 }
 
@@ -50,13 +50,13 @@ function delegate(modelo: ModeloFiorilli): DelegateFiorilli {
  * apagar o exercicio inteiro. Com `remover: false`, so insere e atualiza.
  */
 export async function gravarEscopo<T extends object>(
-  modelo: ModeloFiorilli,
+  modelo: ModeloIntegracao,
   escopo: Record<string, unknown>,
   linhas: Array<Linha<T>>,
-  { remover = true }: { remover?: boolean } = {}
+  { remover = true, fonte = FONTE_FIORILLI }: { remover?: boolean; fonte?: string } = {}
 ): Promise<ResultadoGravacao> {
   const tabela = delegate(modelo)
-  const where = { ...escopo, fonte: FONTE_FIORILLI }
+  const where = { ...escopo, fonte }
 
   const existentes = new Set(
     (await tabela.findMany({ where, select: { idExternalRef: true } }))
@@ -72,8 +72,8 @@ export async function gravarEscopo<T extends object>(
     await prisma.$transaction(
       lote.map(({ idExternalRef, dados }) =>
         tabela.upsert({
-          where: { fonte_idExternalRef: { fonte: FONTE_FIORILLI, idExternalRef } },
-          create: { ...(dados as Record<string, unknown>), fonte: FONTE_FIORILLI, idExternalRef },
+          where: { fonte_idExternalRef: { fonte, idExternalRef } },
+          create: { ...(dados as Record<string, unknown>), fonte, idExternalRef },
           update: { ...(dados as Record<string, unknown>) },
         })
       )

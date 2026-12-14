@@ -12,6 +12,15 @@ interface DialogProps {
 }
 
 export function Dialog({ open, onOpenChange, children }: DialogProps) {
+  React.useEffect(() => {
+    if (!open) return
+    const overflowAnterior = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    return () => {
+      document.body.style.overflow = overflowAnterior
+    }
+  }, [open])
+
   if (!open || typeof document === "undefined") return null
 
   type DialogChildProps = { onClose?: () => void }
@@ -42,19 +51,18 @@ interface DialogContentProps {
 
 export function DialogContent({ children, className, onClose }: DialogContentProps) {
   return (
-    <div className={cn("w-full max-w-lg rounded-xl border border-border-subtle bg-white shadow-[0_18px_45px_rgba(18,52,91,0.16)]", className)}>
-      <div className="flex items-center justify-between p-4 border-b border-slate-200">
-        <div />
-        {onClose && (
-          <button 
-            onClick={onClose}
-            className="p-1 rounded-lg hover:bg-slate-100 transition-colors"
-          >
-            <X className="h-5 w-5 text-slate-600" />
-          </button>
-        )}
-      </div>
-      <div className="p-4">
+    <div className={cn("relative flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-border-subtle bg-white shadow-[0_18px_45px_rgba(18,52,91,0.16)]", className)}>
+      {onClose && (
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute right-3 top-3 z-10 cursor-pointer p-1.5 text-red-600 transition-colors hover:text-red-800"
+          aria-label="Fechar modal"
+        >
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pr-12">
         {children}
       </div>
     </div>
