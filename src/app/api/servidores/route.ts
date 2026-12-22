@@ -13,13 +13,19 @@ export async function GET(request: NextRequest) {
     const orgaoNome = searchParams.get('orgaoNome')
     const q = searchParams.get('q')
     const vinculo = searchParams.get('vinculo')
+    const mes = searchParams.get('mes')
+    const cargo = searchParams.get('cargo')
+    const lotacao = searchParams.get('lotacao')
 
     const result = await getServidoresPage(
       {
         anoReferencia: parseInt(anoReferencia || ano || String(new Date().getFullYear())),
+        mesReferencia: mes ? parseInt(mes) : undefined,
         search: q || undefined,
         vinculo: vinculo || undefined,
-        lotacao: orgaoNome || undefined,
+        orgao: orgaoNome || undefined,
+        lotacao: lotacao || undefined,
+        cargo: cargo || undefined,
       },
       parsePaginationParams({
         page: searchParams.get('page') || undefined,

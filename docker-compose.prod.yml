@@ -58,6 +58,9 @@ services:
       # Dentro do container a porta e sempre 3000; quem diferencia as apps na
       # maquina e a porta publicada no loopback, logo abaixo.
       PORT: "3000"
+      # O servico `sync-cron` abaixo e o relogio de producao. Evita dois
+      # agendadores concorrentes e nao depende do ciclo de vida do Next.
+      FIORILLI_EXTERNAL_CRON: "true"
     volumes:
       # Estado mora fora da arvore do git: o deploy faz `git reset --hard` e o
       # que estiver dentro dela some.
@@ -72,6 +75,37 @@ services:
       - proxy
       - interna
     mem_limit: 1536m
+
+  # Gatilho independente do Next: chama a rota protegida uma vez por hora,
+  # mesmo sem nenhum acesso ao portal. A sincronizacao em si roda no `web`,
+  # que ja possui o lock contra execucoes concorrentes e registra os logs.
+  sync-cron:
+    image: portal-transparencia:latest
+    container_name: portal-transparencia-sync-cron
+    restart: unless-stopped
+    env_file: .env
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          if [ "$$FIORILLI_SYNC_ENABLED" = "true" ]; then
+            TOKEN="$${API_BEARER_TOKEN:-$$NEXTAUTH_SECRET}"
+            if [ -n "$$TOKEN" ]; then
+              echo "[sync-cron] disparando Fiorilli em $$(date -Iseconds)"
+              curl -fsS -X POST -H "Authorization: Bearer $$TOKEN" -H "Content-Type: application/json" --data '{"aguardar":false}' http://web:3000/api/admin/fiorilli/sync || true
+              echo
+            else
+              echo "[sync-cron] API_BEARER_TOKEN/NEXTAUTH_SECRET ausente; sincronizacao nao disparada"
+            fi
+          fi
+          sleep 3600
+        done
+    depends_on:
+      web:
+        condition: service_healthy
+    networks:
+      - interna
+    mem_limit: 128m
 
 networks:
   proxy:

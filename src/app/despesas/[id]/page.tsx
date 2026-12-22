@@ -1,10 +1,9 @@
 import { Suspense } from "react"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { AlertTriangle, Banknote, ClipboardCheck, FileText, Loader2 } from "lucide-react"
-import { Card, CardContent } from "@/components/ui/card"
+import { AlertTriangle, Banknote, CalendarDays, ClipboardCheck, FileText, Hash, Loader2, WalletCards } from "lucide-react"
 import { Breadcrumbs } from "@/components/portal/breadcrumbs"
-import { Campo, Campos, CartaoValor, ListaAnexos, Secao, TextoLongo, Voltar, formatarData, formatarMoeda } from "@/components/portal/detalhe"
+import { CabecalhoDetalhe, Campo, Campos, ListaAnexos, Nota, Resumo, Secao, Selo, TABELA, TextoLongo, Voltar, classeDetalhe, formatarData, formatarMoeda } from "@/components/portal/detalhe"
 import { StructuredData } from "@/components/portal/structured-data"
 import { getDespesaDetalhe } from "@/lib/site-data"
 import { buscarMovimentosEmpenho } from "@/lib/fiorilli/movimentos-empenho"
@@ -50,7 +49,7 @@ async function Movimentacao({ despesa }: { despesa: Despesa }) {
     })
   } catch {
     return (
-      <p className="flex items-start gap-2 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800">
+      <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2.5 text-[13px] text-amber-800">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
         O sistema contábil não respondeu agora, então o histórico de liquidações e pagamentos não pôde ser carregado.
         Os demais dados desta página continuam válidos. Tente novamente em alguns minutos.
@@ -62,96 +61,86 @@ async function Movimentacao({ despesa }: { despesa: Despesa }) {
   const totalDescontos = movimentos.pagamentos.reduce((t, p) => t + p.desconto, 0)
 
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-      <Card className="min-w-0 overflow-hidden border-amber-100 shadow-none">
-        <CardContent className="p-3.5">
-          <h3 className="mb-2 flex items-center gap-2 text-sm font-bold text-institutional">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-amber-50"><ClipboardCheck className="h-4 w-4 text-amber-700" aria-hidden /></span> Liquidações
-          </h3>
-          {movimentos.liquidacoes.length === 0 ? (
-            <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-500">Nenhuma liquidação registrada.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
-                    <th className="py-2 pr-3">Nº</th>
-                    <th className="py-2 pr-3">Data</th>
-                    <th className="py-2 text-left">Valor</th>
+    <div className="grid grid-cols-1 gap-x-8 gap-y-4 lg:grid-cols-2">
+      <div className="min-w-0">
+        <h3 className="mb-1 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-amber-700"><ClipboardCheck className="h-3.5 w-3.5" aria-hidden /> Liquidações</h3>
+        {movimentos.liquidacoes.length === 0 ? (
+          <p className="py-2 text-[12.5px] text-slate-500">Nenhuma liquidação registrada.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className={TABELA.tabela}>
+              <thead>
+                <tr className={TABELA.cabecalho}>
+                  <th className="py-2 pr-3 font-medium">Nº</th>
+                  <th className="py-2 pr-3 font-medium">Data</th>
+                  <th className="py-2 font-medium">Valor</th>
+                </tr>
+              </thead>
+              <tbody className={TABELA.corpo}>
+                {movimentos.liquidacoes.map((l, i) => (
+                  <tr key={i}>
+                    <td className="py-2 pr-3 text-slate-700">{l.numero ?? '-'}</td>
+                    <td className="py-2 pr-3 whitespace-nowrap text-slate-700">{formatarData(l.data)}</td>
+                    <td className="py-2 whitespace-nowrap tabular-nums font-medium text-slate-900">{formatarMoeda(l.valor)}</td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {movimentos.liquidacoes.map((l, i) => (
-                    <tr key={i}>
-                      <td className="py-2 pr-3">{l.numero ?? '-'}</td>
-                      <td className="py-2 pr-3">{formatarData(l.data)}</td>
-                      <td className="py-2 text-left font-medium text-amber-800 whitespace-nowrap">{formatarMoeda(l.valor)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
-      <Card className="min-w-0 overflow-hidden border-emerald-100 shadow-none">
-        <CardContent className="p-3.5">
-          <h3 className="mb-2 flex items-center gap-2 text-sm font-bold text-institutional">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-emerald-50"><Banknote className="h-4 w-4 text-emerald-700" aria-hidden /></span> Pagamentos
-          </h3>
-          {movimentos.pagamentos.length === 0 ? (
-            <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-500">Nenhum pagamento registrado.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
-                    <th className="py-2 pr-3">Data</th>
-                    <th className="py-2 pr-3">Ordem</th>
-                    <th className="py-2 pr-3 text-left">Valor</th>
-                    <th className="py-2 pr-3 text-left">Desconto</th>
-                    <th className="py-2 text-left">Pago</th>
+      <div className="min-w-0">
+        <h3 className="mb-1 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-emerald-700"><Banknote className="h-3.5 w-3.5" aria-hidden /> Pagamentos</h3>
+        {movimentos.pagamentos.length === 0 ? (
+          <p className="py-2 text-[12.5px] text-slate-500">Nenhum pagamento registrado.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className={TABELA.tabela}>
+              <thead>
+                <tr className={TABELA.cabecalho}>
+                  <th className="py-2 pr-3 font-medium">Data</th>
+                  <th className="py-2 pr-3 font-medium">Ordem</th>
+                  <th className="py-2 pr-3 font-medium">Valor</th>
+                  <th className="py-2 pr-3 font-medium">Desconto</th>
+                  <th className="py-2 font-medium">Pago</th>
+                </tr>
+              </thead>
+              <tbody className={TABELA.corpo}>
+                {movimentos.pagamentos.map((p, i) => (
+                  <tr key={i}>
+                    <td className="py-2 pr-3 whitespace-nowrap text-slate-700">{formatarData(p.data)}</td>
+                    <td className="py-2 pr-3 whitespace-nowrap text-slate-700">
+                      {p.ordem ?? '-'}
+                      {p.parcela !== null && <span className="text-[11px] text-slate-500"> · parcela {p.parcela}</span>}
+                    </td>
+                    <td className="py-2 pr-3 whitespace-nowrap tabular-nums text-slate-700">{formatarMoeda(p.valor)}</td>
+                    <td className="py-2 pr-3 whitespace-nowrap tabular-nums text-slate-500">{p.desconto ? formatarMoeda(p.desconto) : '-'}</td>
+                    <td className="py-2 whitespace-nowrap tabular-nums font-medium text-emerald-700">{formatarMoeda(p.valorPago)}</td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {movimentos.pagamentos.map((p, i) => (
-                    <tr key={i}>
-                      <td className="py-2 pr-3 whitespace-nowrap">{formatarData(p.data)}</td>
-                      <td className="py-2 pr-3 whitespace-nowrap">
-                        {p.ordem ?? '-'}
-                        {p.parcela !== null && <span className="text-xs text-slate-500"> · parcela {p.parcela}</span>}
-                      </td>
-                      <td className="py-2 pr-3 text-left whitespace-nowrap">{formatarMoeda(p.valor)}</td>
-                      <td className="py-2 pr-3 text-left whitespace-nowrap text-slate-600">{p.desconto ? formatarMoeda(p.desconto) : '-'}</td>
-                      <td className="py-2 text-left font-medium text-emerald-800 whitespace-nowrap">{formatarMoeda(p.valorPago)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                {movimentos.pagamentos.length > 1 && (
-                  <tfoot>
-                    <tr className="border-t border-slate-200 font-semibold">
-                      <td className="py-2 pr-3" colSpan={3}>Total</td>
-                      <td className="py-2 pr-3 text-right whitespace-nowrap text-slate-600">{totalDescontos ? formatarMoeda(totalDescontos) : '-'}</td>
-                      <td className="py-2 text-right whitespace-nowrap text-emerald-800">{formatarMoeda(totalPago)}</td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-            </div>
-          )}
-          {totalDescontos > 0 && (
-            <p className="mt-3 text-xs text-slate-500">
-              Descontos são retenções feitas no pagamento (impostos, contribuições), repassadas aos respectivos órgãos.
-            </p>
-          )}
-        </CardContent>
-      </Card>
+                ))}
+              </tbody>
+              {movimentos.pagamentos.length > 1 && (
+                <tfoot>
+                  <tr className="border-t border-slate-200 font-semibold">
+                    <td className="py-2 pr-3" colSpan={3}>Total</td>
+                    <td className="py-2 pr-3 whitespace-nowrap tabular-nums text-slate-600">{totalDescontos ? formatarMoeda(totalDescontos) : '-'}</td>
+                    <td className="py-2 whitespace-nowrap tabular-nums text-emerald-700">{formatarMoeda(totalPago)}</td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        )}
+      </div>
 
-      <p className="px-1 text-[10px] text-slate-500 lg:col-span-2">
-        Consultado no sistema contábil em {movimentos.consultadoEm.toLocaleString('pt-BR', { timeZone: 'America/Manaus' })}.
-        Pagamentos de restos a pagar feitos em exercícios seguintes não aparecem aqui.
-      </p>
+      <div className="lg:col-span-2">
+        {totalDescontos > 0 && <Nota>Descontos são retenções feitas no pagamento (impostos, contribuições), repassadas aos respectivos órgãos.</Nota>}
+        <Nota>
+          Consultado no sistema contábil em {movimentos.consultadoEm.toLocaleString('pt-BR', { timeZone: 'America/Manaus' })}.
+          Pagamentos de restos a pagar feitos em exercícios seguintes não aparecem aqui.
+        </Nota>
+      </div>
     </div>
   )
 }
@@ -176,7 +165,7 @@ export default async function DespesaDetalhe({ params }: PageProps) {
   const voltar = `/despesas?ano=${despesa.exercicio}`
 
   return (
-    <div className="portal-detail container mx-auto px-4 py-6">
+    <div className={classeDetalhe('despesas')}>
       <StructuredData
         type="webpage"
         data={{
@@ -199,40 +188,32 @@ export default async function DespesaDetalhe({ params }: PageProps) {
 
       <Voltar href={voltar}>Voltar para as despesas de {despesa.exercicio}</Voltar>
 
-      <Card className="portal-detail-hero relative mb-6 overflow-hidden border-0 bg-institutional text-white shadow-[0_14px_36px_rgba(18,52,91,0.18)]">
-        <span className="absolute -right-16 -top-20 h-52 w-52 rounded-full bg-[#B42318]/25" aria-hidden />
-        <CardContent className="relative p-4 sm:p-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-white sm:text-3xl">{titulo(despesa)}</h1>
-            {despesa.tipoEmpenho && (
-              <span className={`rounded px-2 py-0.5 text-xs font-medium ${anulacao ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-800'}`}>
-                {TIPOS_EMPENHO[despesa.tipoEmpenho] ?? despesa.tipoEmpenho}
-              </span>
-            )}
-            <span className="text-sm text-white/60">emitido em {formatarData(despesa.dataEmpenho)}</span>
-          </div>
-          <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1"><p className="text-base font-bold text-white">{despesa.credorNome ?? 'Credor não informado'}</p>{despesa.credorCpfCnpj && <p className="text-xs text-white/60">CPF/CNPJ {despesa.credorCpfCnpj}</p>}</div>
-          <TextoLongo rotulo="Histórico" texto={despesa.historico || despesa.objeto} />
-          {anulacao && (
-            <p className="mt-4 text-sm text-red-700">
-              Este lançamento é uma anulação: cancela total ou parcialmente um empenho e entra com valor negativo nos totais.
-            </p>
-          )}
-        </CardContent>
-      </Card>
+      <CabecalhoDetalhe
+        categoria="Despesa pública"
+        icone={<WalletCards aria-hidden />}
+        titulo={titulo(despesa)}
+        selos={despesa.tipoEmpenho && <Selo tom={anulacao ? 'perigo' : 'sucesso'}>{TIPOS_EMPENHO[despesa.tipoEmpenho] ?? despesa.tipoEmpenho}</Selo>}
+        destaque={despesa.credorNome ?? 'Credor não informado'}
+        meta={[
+          { icone: <Hash />, texto: despesa.credorCpfCnpj && `CPF/CNPJ ${despesa.credorCpfCnpj}` },
+          { icone: <CalendarDays />, texto: `Emitido em ${formatarData(despesa.dataEmpenho)}` },
+        ]}
+      >
+        <TextoLongo rotulo="Histórico" texto={despesa.historico || despesa.objeto} />
+        {anulacao && (
+          <p className="text-[12.5px] text-red-700">
+            Este lançamento é uma anulação: cancela total ou parcialmente um empenho e entra com valor negativo nos totais.
+          </p>
+        )}
+      </CabecalhoDetalhe>
 
-      <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-3">
-        <CartaoValor
-          rotulo="Empenhado"
-          valor={despesa.valorEmpenhado}
-          cor="border-l-blue-500"
-          detalhe={anulado ? `anulado ${formatarMoeda(-anulado)} · líquido ${formatarMoeda(empenhadoLiquido)}` : undefined}
-        />
-        <CartaoValor rotulo="Liquidado" valor={despesa.valorLiquidado} cor="border-l-amber-500" detalhe={percentual(despesa.valorLiquidado)} />
-        <CartaoValor rotulo="Pago" valor={despesa.valorPago} cor="border-l-emerald-500" detalhe={percentual(despesa.valorPago)} />
-      </div>
+      <Resumo itens={[
+        { rotulo: "Empenhado", valor: despesa.valorEmpenhado, detalhe: anulado ? `anulado ${formatarMoeda(-anulado)} · líquido ${formatarMoeda(empenhadoLiquido)}` : undefined },
+        { rotulo: "Liquidado", valor: despesa.valorLiquidado, detalhe: percentual(despesa.valorLiquidado) },
+        { rotulo: "Pago", valor: despesa.valorPago, tom: "positivo", detalhe: percentual(despesa.valorPago) },
+      ]} />
 
-      <Secao titulo="Classificação da despesa" icone={<FileText className="h-5 w-5 text-slate-600" aria-hidden />}>
+      <Secao titulo="Classificação da despesa" icone={<FileText />}>
         <Campos>
             <Campo rotulo="Órgão" valor={despesa.orgaoNome} />
             <Campo rotulo="Unidade" valor={despesa.unidadeNome} />
@@ -245,17 +226,17 @@ export default async function DespesaDetalhe({ params }: PageProps) {
             <Campo
               rotulo="Licitação"
               valor={despesa.licitacaoId
-                ? <Link href={`/licitacoes/${despesa.licitacaoId}`} className="text-purple-700 hover:underline">{licitacao}</Link>
+                ? <Link href={`/licitacoes/${despesa.licitacaoId}`} className="text-digital hover:underline">{licitacao}</Link>
                 : licitacao}
             />
         </Campos>
       </Secao>
 
       {consultaMovimentos && (
-        <Secao titulo="Movimentação do empenho" icone={<Banknote className="h-4 w-4 text-digital" aria-hidden />}>
+        <Secao titulo="Movimentação do empenho" icone={<Banknote />}>
           <Suspense
             fallback={
-              <p className="flex items-center gap-2 rounded-md bg-slate-50 px-4 py-3 text-sm text-slate-600">
+              <p className="flex items-center gap-2 py-1 text-[13px] text-slate-500">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Consultando liquidações e pagamentos no sistema contábil...
               </p>
             }

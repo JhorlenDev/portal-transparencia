@@ -1032,7 +1032,7 @@ async function testarSincronizacao() {
       const uniao = await getReceitasPage({ exercicio: EXERCICIO, tipo: 'uniao', ordenar: 'codigoNatureza', ordem: 'asc' })
       // Uniao tambem vem em arvore: so as linhas mais detalhadas (nivel 7), sem repetir o total do nivel 3.
       igual(uniao.data.map((d) => d.codigoNatureza).join(','), '1712.00.0.0.00', 'tipo uniao')
-      igual((await getReceitasStats(EXERCICIO, 'uniao')).previsto, 200, 'total da Uniao sem duplicidade')
+      igual((await getReceitasStats(EXERCICIO, { tipo: 'uniao' })).previsto, 200, 'total da Uniao sem duplicidade')
       const chamadaReceita = servidor.chamadas.find((c) => c.includes('Listagem=ReceitaOrcamentaria'))!
       verificar(!chamadaReceita.includes('CodigoReceita'), `CodigoReceita enviado: ${chamadaReceita}`)
     })

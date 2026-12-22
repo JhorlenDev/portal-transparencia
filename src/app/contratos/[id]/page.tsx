@@ -1,10 +1,9 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { CalendarClock, Info, Receipt, Scale } from "lucide-react"
-import { Card, CardContent } from "@/components/ui/card"
+import { Building2, CalendarClock, CalendarDays, FileSignature, Hash, Info, Receipt, Scale } from "lucide-react"
 import { Breadcrumbs } from "@/components/portal/breadcrumbs"
 import { StructuredData } from "@/components/portal/structured-data"
-import { Campo, Campos, CartaoValor, ListaAnexos, Secao, TabelaEmpenhos, TextoLongo, Voltar, formatarData, formatarMoeda } from "@/components/portal/detalhe"
+import { CabecalhoDetalhe, Campo, Campos, ListaAnexos, Nota, Resumo, Secao, Selo, TabelaEmpenhos, TextoLongo, Voltar, classeDetalhe, formatarData, formatarMoeda } from "@/components/portal/detalhe"
 import { getContratoDetalhe } from "@/lib/site-data"
 import { limparTexto, parseMoney } from "@/lib/fiorilli/parse"
 
@@ -48,7 +47,7 @@ export default async function ContratoDetalhe({ params }: PageProps) {
   const voltar = `/contratos?ano=${contrato.ano}`
 
   return (
-    <div className="portal-detail container mx-auto px-4 py-6">
+    <div className={classeDetalhe('contratos')}>
       <StructuredData
         type="webpage"
         data={{
@@ -71,43 +70,37 @@ export default async function ContratoDetalhe({ params }: PageProps) {
 
       <Voltar href={voltar}>Voltar para os contratos de {contrato.ano}</Voltar>
 
-      <Card className="portal-detail-hero relative mb-6 overflow-hidden border-0 bg-institutional text-white shadow-[0_14px_36px_rgba(18,52,91,0.18)]">
-        <span className="absolute -right-16 -top-20 h-52 w-52 rounded-full bg-gold/20" aria-hidden />
-        <CardContent className="relative p-4 sm:p-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-white sm:text-3xl">{titulo(contrato)}</h1>
-            <span className={`rounded px-2 py-0.5 text-xs font-medium capitalize ${CORES_STATUS[contrato.status] ?? 'bg-slate-100 text-slate-700'}`}>
-              {contrato.status}
-            </span>
-            {(contrato.modalidade || contrato.tipoContrato) && (
-              <span className="text-sm text-white/60">{contrato.modalidade || contrato.tipoContrato}</span>
-            )}
-          </div>
-          <p className="mt-4 text-lg font-semibold text-white">{contrato.contratadoNome}</p>
-          {contrato.contratadoCnpj && <p className="text-sm text-white/60">CNPJ/CPF {contrato.contratadoCnpj}</p>}
-          <TextoLongo rotulo="Objeto" texto={contrato.objeto} />
-        </CardContent>
-      </Card>
+      <CabecalhoDetalhe
+        categoria="Contrato"
+        icone={<FileSignature aria-hidden />}
+        titulo={titulo(contrato)}
+        selos={<>
+          <Selo className={`ring-0 ${CORES_STATUS[contrato.status] ?? 'bg-slate-100 text-slate-700'}`}>{contrato.status}</Selo>
+          {(contrato.modalidade || contrato.tipoContrato) && <Selo>{contrato.modalidade || contrato.tipoContrato}</Selo>}
+        </>}
+        destaque={contrato.contratadoNome}
+        meta={[
+          { icone: <Hash />, texto: contrato.contratadoCnpj && `CNPJ/CPF ${contrato.contratadoCnpj}` },
+          { icone: <CalendarDays />, texto: `Vigência ${formatarData(contrato.dataInicioVigencia)}${contrato.dataFimVigencia ? ` a ${formatarData(contrato.dataFimVigencia)}` : ''}` },
+          { icone: <Building2 />, texto: contrato.orgaoNome },
+        ]}
+      >
+        <TextoLongo rotulo="Objeto" texto={contrato.objeto} />
+      </CabecalhoDetalhe>
 
-      <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-3">
-        <CartaoValor rotulo="Valor inicial" valor={contrato.valorInicial} cor="border-l-amber-500" />
-        <CartaoValor rotulo="Aditivos" valor={aditado} cor="border-l-slate-400" detalhe={aditado ? undefined : 'nenhum aditivo de valor'} />
-        <CartaoValor
-          rotulo="Valor atual"
-          valor={valorAtual}
-          cor="border-l-emerald-500"
-          detalhe={aditado && contrato.valorInicial ? `${((aditado / contrato.valorInicial) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% sobre o inicial` : undefined}
-        />
-      </div>
+      <Resumo itens={[
+        { rotulo: "Valor inicial", valor: contrato.valorInicial },
+        { rotulo: "Aditivos", valor: aditado, tom: aditado ? 'padrao' : 'suave', detalhe: aditado ? undefined : 'nenhum aditivo de valor' },
+        { rotulo: "Valor atual", valor: valorAtual, tom: "positivo", detalhe: aditado && contrato.valorInicial ? `${((aditado / contrato.valorInicial) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% sobre o inicial` : undefined },
+      ]} />
 
-      <Secao titulo="Vigência e execução" icone={<CalendarClock className="h-5 w-5 text-slate-600" aria-hidden />}>
+      <Secao titulo="Vigência e execução" icone={<CalendarClock />}>
         <Campos>
           <Campo rotulo="Assinatura" valor={contrato.dataAssinatura ? formatarData(contrato.dataAssinatura) : null} />
           <Campo rotulo="Publicação" valor={contrato.dataPublicacao ? formatarData(contrato.dataPublicacao) : null} />
           <Campo rotulo="Início da vigência" valor={formatarData(contrato.dataInicioVigencia)} />
           <Campo rotulo="Fim da vigência" valor={contrato.dataFimVigencia ? formatarData(contrato.dataFimVigencia) : null} />
           <Campo rotulo="Fundamento legal" valor={fiorilli ? limparTexto(payload.FUNDLEGAL) : null} />
-          <Campo rotulo="Órgão" valor={contrato.orgaoNome} />
           <Campo rotulo="Total empenhado" valor={contrato.valorEmpenhado ? formatarMoeda(contrato.valorEmpenhado) : null} />
           <Campo rotulo="Total liquidado" valor={contrato.valorLiquidado ? formatarMoeda(contrato.valorLiquidado) : null} />
           <Campo rotulo="Pago" valor={contrato.valorPago ? formatarMoeda(contrato.valorPago) : null} />
@@ -125,28 +118,27 @@ export default async function ContratoDetalhe({ params }: PageProps) {
       </Secao>
 
       {(contrato.licitacao || contrato.licitacaoNumero) && (
-        <Secao titulo="Licitação de origem" icone={<Scale className="h-5 w-5 text-purple-700" aria-hidden />}>
+        <Secao titulo="Licitação de origem" icone={<Scale />}>
           {contrato.licitacao ? (
             <div>
-              <Link href={`/licitacoes/${contrato.licitacao.id}`} className="font-medium text-purple-700 hover:underline">
+              <Link href={`/licitacoes/${contrato.licitacao.id}`} className="text-[13.5px] font-medium text-digital hover:underline">
                 {contrato.licitacao.modalidade} · processo {contrato.licitacao.numeroProcesso || `${contrato.licitacao.numero}/${contrato.licitacao.ano}`}
               </Link>
-              <p className="mt-1 line-clamp-2 text-sm text-slate-600">{contrato.licitacao.objeto}</p>
+              <p className="mt-0.5 line-clamp-2 text-[13px] text-slate-600">{contrato.licitacao.objeto}</p>
             </div>
           ) : (
-            <p className="text-sm text-slate-600">Processo {contrato.licitacaoNumero} (não encontrado entre as licitações publicadas).</p>
+            <p className="text-[13px] text-slate-600">Processo {contrato.licitacaoNumero} (não encontrado entre as licitações publicadas).</p>
           )}
         </Secao>
       )}
 
       {contrato.empenhos.length > 0 && (
-        <Secao titulo="Empenhos do processo licitatório" icone={<Receipt className="h-5 w-5 text-emerald-700" aria-hidden />}>
+        <Secao titulo="Empenhos do processo licitatório" icone={<Receipt />}>
           <TabelaEmpenhos empenhos={contrato.empenhos} />
-          <p className="mt-4 flex items-start gap-2 text-xs text-slate-500">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <Nota icone={<Info aria-hidden />}>
             O sistema contábil liga o empenho ao processo, não ao contrato: se o processo gerou mais de um contrato,
             esta lista inclui os empenhos de todos eles.
-          </p>
+          </Nota>
         </Secao>
       )}
 

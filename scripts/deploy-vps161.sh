@@ -15,7 +15,7 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/opt/portal-transparencia/app}"
 IMAGE="${IMAGE:-portal-transparencia:latest}"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
-BRANCH="${BRANCH:-master}"
+BRANCH="${BRANCH:-main}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3013/api/v1/health}"
 
 cd "$APP_DIR"

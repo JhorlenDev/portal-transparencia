@@ -1,13 +1,13 @@
 "use client"
 
-import React from "react"
 import Link from "next/link"
-import { ArrowDown, ArrowUp, ArrowUpDown, BadgeCheck, Banknote, BriefcaseBusiness, CalendarDays, CircleDollarSign, MapPin, UserRound, Users, WalletCards } from "lucide-react"
+import { ArrowDown, ArrowUp, ArrowUpDown, BadgeCheck, Banknote, BriefcaseBusiness, Building2, CalendarDays, CircleDollarSign, MapPin, SearchX, UserRound, Users, WalletCards } from "lucide-react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
 import { PaginationControls } from "@/components/portal/pagination-controls"
 import { ExecutionIndicators } from "@/components/portal/execution-indicators"
-import type { PaginationMeta } from "@/lib/site-data"
+import type { PaginationMeta, ServidoresDashboard } from "@/lib/site-data"
+import { vinculoServidor } from "@/lib/servidores/vinculo"
 
 function formatCurrency(value: number): string {
   return new Intl.NumberFormat('pt-BR', {
@@ -15,17 +15,6 @@ function formatCurrency(value: number): string {
     currency: 'BRL',
     minimumFractionDigits: 2
   }).format(value)
-}
-
-function vinculoServidor(valor: string | null) {
-  const original = valor?.trim() || 'Não informado'
-  const normalizado = original.toLocaleLowerCase('pt-BR')
-  if (/prazo determ|tempor|contrat/.test(normalizado)) return { label: 'Temporário', cor: 'border-amber-200 bg-amber-50 text-amber-800' }
-  if (/comission/.test(normalizado)) return { label: 'Comissionado', cor: 'border-violet-200 bg-violet-50 text-violet-700' }
-  if (/efetiv|estatut|\brju\b/.test(normalizado)) return { label: 'Efetivo', cor: 'border-emerald-200 bg-emerald-50 text-emerald-700' }
-  if (/aposent/.test(normalizado)) return { label: 'Aposentado', cor: 'border-slate-200 bg-slate-100 text-slate-700' }
-  if (/pension/.test(normalizado)) return { label: 'Pensionista', cor: 'border-rose-200 bg-rose-50 text-rose-700' }
-  return { label: original, cor: 'border-blue-200 bg-blue-50 text-blue-700' }
 }
 
 interface Attachment {
@@ -43,6 +32,7 @@ interface ServidorWithAnexos {
   cargo: string | null
   funcao: string | null
   lotacao: string | null
+  orgaoNome?: string | null
   vinculo: string | null
   remuneracaoBruta: number | null
   remuneracaoLiquida: number | null
@@ -51,27 +41,29 @@ interface ServidorWithAnexos {
   anexos?: Attachment[]
 }
 
-interface Stats {
-  total: number
-  totalRemuneracao: number
-}
-
 interface ServidoresContentProps {
   servidores: ServidorWithAnexos[]
-  stats: Stats
+  dashboard: ServidoresDashboard
   currentYear: number | null
+  currentMonth: number
+  competenciaMaisRecente?: boolean
   pagination?: PaginationMeta
 }
 
-export function ServidoresContent({ servidores, stats, currentYear, pagination }: ServidoresContentProps) {
+const NOMES_MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
+
+export function ServidoresContent({ servidores, dashboard, currentYear, currentMonth, competenciaMaisRecente, pagination }: ServidoresContentProps) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const indicadores = [
-    { label: 'Servidores', value: stats.total.toLocaleString('pt-BR'), percentage: 100, percentageLabel: 'registros', color: '#5B5FC7', softColor: '#F0F0FC', icon: <Users className="h-4 w-4" /> },
-    { label: 'Folha bruta', value: formatCurrency(stats.totalRemuneracao), percentage: 100, percentageLabel: 'no período', color: '#16845D', softColor: '#E8F6F0', icon: <Banknote className="h-4 w-4" /> },
-    { label: 'Referência', value: String(currentYear || '—'), percentage: 100, percentageLabel: 'exercício', color: '#1677B8', softColor: '#EAF5FB', icon: <CalendarDays className="h-4 w-4" /> },
+    { label: 'Servidores', value: dashboard.total.toLocaleString('pt-BR'), percentage: 100, percentageLabel: 'registros', color: '#5B5FC7', softColor: '#F0F0FC', icon: <Users className="h-4 w-4" /> },
+    { label: 'Folha bruta', value: formatCurrency(dashboard.totalRemuneracao), percentage: 100, percentageLabel: 'proventos', color: '#1677B8', softColor: '#EAF5FB', icon: <Banknote className="h-4 w-4" /> },
+    { label: 'Folha líquida', value: formatCurrency(dashboard.totalLiquido), percentage: dashboard.totalRemuneracao ? dashboard.totalLiquido / dashboard.totalRemuneracao * 100 : 0, percentageLabel: 'após descontos', color: '#16845D', softColor: '#E8F6F0', icon: <WalletCards className="h-4 w-4" /> },
+    { label: 'Referência', value: `${NOMES_MESES[currentMonth - 1]} de ${currentYear || '—'}`, percentage: 100, percentageLabel: 'competência', color: '#A87512', softColor: '#FFF6DE', icon: <CalendarDays className="h-4 w-4" /> },
   ]
+  const busca = searchParams.get('q')?.trim() || ''
+  const total = pagination?.total ?? servidores.length
   const ordenarPor = (campo: string) => {
     const params = new URLSearchParams(searchParams.toString())
     const mesmaColuna = params.get('ordenar') === campo
@@ -92,11 +84,48 @@ export function ServidoresContent({ servidores, stats, currentYear, pagination }
   )
   return (
     <>
-      <ExecutionIndicators title="Panorama dos servidores" subtitle="Quadro e remuneração municipal" items={indicadores} />
+      <ExecutionIndicators title="Panorama dos servidores" subtitle={`Quadro e remuneração · ${NOMES_MESES[currentMonth - 1]} de ${currentYear}`} items={indicadores} collapsible />
 
-      <div className="portal-listing-heading mb-3"><h2 className="text-lg font-bold text-institutional">Servidores encontrados</h2><p className="text-sm text-text-secondary">Quadro de pessoal no período selecionado.</p></div>
+      {competenciaMaisRecente && <div className="mb-4 flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-2 text-xs text-blue-900"><CalendarDays className="h-4 w-4 shrink-0 text-digital" /><span>Exibindo a folha mais recente publicada: <strong>{NOMES_MESES[currentMonth - 1]} de {currentYear}</strong>. A competência atual ainda não foi disponibilizada.</span></div>}
 
-      <Card className="overflow-x-auto">
+      <div className="portal-listing-heading server-listing-heading mb-2 flex items-center justify-between gap-3" aria-live="polite">
+        <div className="min-w-0">
+          <h2 className="truncate text-[13px] font-extrabold text-institutional sm:text-sm">
+            {total.toLocaleString('pt-BR')} {total === 1 ? 'servidor encontrado' : 'servidores encontrados'}
+            {busca && <span className="font-semibold text-text-secondary"> para “<span className="text-institutional">{busca}</span>”</span>}
+          </h2>
+          <p className="text-[11px] text-text-secondary">Folha de {NOMES_MESES[currentMonth - 1]} de {currentYear}{pagination && pagination.totalPages > 1 ? ` · página ${pagination.page} de ${pagination.totalPages}` : ''}</p>
+        </div>
+      </div>
+
+      <div className="grid min-w-0 gap-1.5 md:hidden">
+        {servidores.length > 0 ? servidores.map((servidor) => {
+          const vinculo = vinculoServidor(servidor.vinculo)
+          return (
+            <Link key={servidor.id} href={`/servidores/${servidor.id}`} className="block min-w-0 overflow-hidden rounded-xl border border-slate-100 bg-white px-3 py-2 shadow-[0_2px_10px_rgba(18,52,91,0.05)] transition active:scale-[0.995] active:bg-slate-50">
+              <div className="flex min-w-0 items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <h3 className="truncate text-[13px] font-bold leading-[18px] text-institutional">{servidor.nome}</h3>
+                  <p className="truncate text-[11px] leading-4 text-slate-600">{servidor.cargo || 'Cargo não informado'}</p>
+                </div>
+                <span title={vinculo.original} className={`mt-0.5 shrink-0 rounded-full border px-1.5 py-px text-[10px] font-semibold leading-4 ${vinculo.cor}`}>{vinculo.label}</span>
+              </div>
+              <div className="mt-1 flex min-w-0 items-end justify-between gap-3">
+                <div className="min-w-0 flex-1 text-[10.5px] leading-4 text-slate-500">
+                  <p className="flex min-w-0 items-center gap-1"><MapPin className="h-3 w-3 shrink-0 text-slate-400" aria-hidden="true" /><span className="truncate">{servidor.lotacao || 'Lotação não informada'}</span></p>
+                  <p className="truncate text-slate-400">Matrícula {servidor.matricula || '—'}</p>
+                </div>
+                <div className="shrink-0 text-right leading-4 tabular-nums">
+                  <p className="text-[10.5px] text-slate-500">Bruta {formatCurrency(servidor.remuneracaoBruta || 0)}</p>
+                  <p className="text-[12px] font-bold text-emerald-700"><span className="sr-only">Líquida </span>{formatCurrency(servidor.remuneracaoLiquida || 0)}</p>
+                </div>
+              </div>
+            </Link>
+          )
+        }) : <SemResultados busca={busca} />}
+      </div>
+
+      <Card className="hidden overflow-hidden rounded-2xl border-0 shadow-[0_8px_26px_rgba(18,52,91,0.08)] md:block">
         <CardContent className="p-0 min-w-0">
           <div className="portal-listing-scroll overflow-x-auto">
             <table className="portal-data-table compact-public-table w-full min-w-[1120px] table-fixed">
@@ -107,8 +136,8 @@ export function ServidoresContent({ servidores, stats, currentYear, pagination }
                 <th className="w-[16%] px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide">{titulo('Lotação', 'lotacao', MapPin)}</th>
                 <th className="w-[12%] px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide">{titulo('Vínculo', 'vinculo', BadgeCheck)}</th>
                 <th className="w-[9%] px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide">{titulo('Referência', 'mesReferencia', CalendarDays)}</th>
-                <th className="w-[10%] px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide">{titulo('Bruta', 'remuneracaoBruta', CircleDollarSign)}</th>
-                <th className="w-[10%] px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide">{titulo('Líquida', 'remuneracaoLiquida', WalletCards)}</th>
+                <th className="w-[10%] px-4 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide">{titulo('Bruta', 'remuneracaoBruta', CircleDollarSign)}</th>
+                <th className="w-[10%] px-4 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide">{titulo('Líquida', 'remuneracaoLiquida', WalletCards)}</th>
               </tr>
             </thead>
             <tbody>
@@ -124,9 +153,12 @@ export function ServidoresContent({ servidores, stats, currentYear, pagination }
                     <p className="truncate text-sm font-medium text-slate-700" title={servidor.cargo || undefined}>{servidor.cargo || '—'}</p>
                     {servidor.funcao && <p className="truncate text-xs text-slate-500" title={servidor.funcao}>{servidor.funcao}</p>}
                   </td>
-                  <td className="px-4 py-2.5"><p className="truncate text-sm text-slate-600" title={servidor.lotacao || undefined}>{servidor.lotacao || '—'}</p></td>
                   <td className="px-4 py-2.5">
-                    <span title={servidor.vinculo || undefined} className={`inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold ${vinculo.cor}`}>
+                    <p className="truncate text-sm text-slate-600" title={servidor.lotacao || undefined}>{servidor.lotacao || '—'}</p>
+                    {servidor.orgaoNome && <p className="flex min-w-0 items-center gap-1 text-[11px] text-slate-400" title={servidor.orgaoNome}><Building2 className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{servidor.orgaoNome}</span></p>}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <span title={vinculo.original} className={`inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold ${vinculo.cor}`}>
                       <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-70" aria-hidden="true" />
                       <span className="truncate">{vinculo.label}</span>
                     </span>
@@ -134,18 +166,16 @@ export function ServidoresContent({ servidores, stats, currentYear, pagination }
                   <td className="whitespace-nowrap px-4 py-2.5 text-sm font-semibold text-slate-600">
                     <span className="rounded-md bg-slate-100 px-2 py-1">{servidor.mesReferencia ? `${String(servidor.mesReferencia).padStart(2, '0')}/${servidor.anoReferencia || currentYear}` : servidor.anoReferencia || currentYear}</span>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-left font-semibold text-slate-700">
+                  <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums text-slate-700">
                     {formatCurrency(servidor.remuneracaoBruta || 0)}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-left font-bold text-emerald-700">
+                  <td className="whitespace-nowrap px-4 py-2.5 text-right font-bold tabular-nums text-emerald-700">
                     {formatCurrency(servidor.remuneracaoLiquida || 0)}
                   </td>
                 </tr>
               )}) : (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-slate-600">
-                    Nenhum servidor encontrado para {currentYear}
-                  </td>
+                  <td colSpan={7} className="p-0"><SemResultados busca={busca} /></td>
                 </tr>
               )}
             </tbody>
@@ -159,4 +189,14 @@ export function ServidoresContent({ servidores, stats, currentYear, pagination }
   )
 }
 
-export type { ServidorWithAnexos, Stats }
+function SemResultados({ busca }: { busca: string }) {
+  return (
+    <div className="flex flex-col items-center gap-1 rounded-xl bg-white px-4 py-8 text-center">
+      <SearchX className="h-7 w-7 text-slate-300" aria-hidden="true" />
+      <p className="text-sm font-semibold text-institutional">{busca ? `Nenhum servidor encontrado para “${busca}”` : 'Nenhum servidor encontrado'}</p>
+      <p className="max-w-sm text-xs text-text-secondary">Confira a grafia, use menos palavras ou remova algum filtro. A busca considera nome, matrícula, cargo, lotação, secretaria e vínculo.</p>
+    </div>
+  )
+}
+
+export type { ServidorWithAnexos }

@@ -1,6 +1,8 @@
 import { cache } from 'react'
 import { prisma } from '@/lib/prisma'
 import { Prisma } from '@prisma/client'
+import { filtroTermos, normalizarTexto, termosBusca } from '@/lib/busca'
+import { categoriaVinculo, filtroVinculo, sinonimosVinculo, VINCULOS } from '@/lib/servidores/vinculo'
 
 export interface SiteConfig {
   [key: string]: string | null
@@ -204,6 +206,100 @@ export async function getDespesasOrgaos(exercicio: number): Promise<string[]> {
   return orgaos.map((o) => o.orgaoNome!)
 }
 
+/** Faixas de valor dos filtros de despesas (empenhado) e receitas (arrecadado). */
+export const FAIXAS_VALOR = [
+  { value: 'ate-10mil', label: 'Até R$ 10 mil', min: undefined, max: 10_000 },
+  { value: '10mil-100mil', label: 'R$ 10 mil a 100 mil', min: 10_000, max: 100_000 },
+  { value: '100mil-1mi', label: 'R$ 100 mil a 1 milhão', min: 100_000, max: 1_000_000 },
+  { value: 'acima-1mi', label: 'Acima de R$ 1 milhão', min: 1_000_000, max: undefined },
+] as const
+
+function filtroFaixa(faixa?: string): { gte?: number; lt?: number } | null {
+  const item = FAIXAS_VALOR.find((f) => f.value === faixa)
+  if (!item) return null
+  return { ...(item.min !== undefined ? { gte: item.min } : {}), ...(item.max !== undefined ? { lt: item.max } : {}) }
+}
+
+export const NOMES_MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
+
+const NOMES_TIPO_EMPENHO: Record<string, string> = { OR: 'Ordinário', ES: 'Estimativo', GL: 'Global', AN: 'Anulação' }
+
+export interface OpcaoFiltro { value: string; label: string }
+
+/** Opcoes dos filtros de despesas do exercicio, so com valores que existem nos dados. */
+export async function getDespesasOpcoesFiltros(exercicio: number) {
+  const base: Prisma.DespesaWhereInput = { exercicio, AND: [await despesasVisiveis()] }
+  const valores = async (campo: 'orgaoNome' | 'unidadeNome' | 'elementoDespesaNome' | 'funcao' | 'programa' | 'modalidadeLicitacao' | 'tipoEmpenho') => {
+    // Campo dinamico: o Prisma nao infere o tipo do resultado, entao a leitura e a ordem saem aqui.
+    const linhas = await prisma.despesa.findMany({
+      where: { ...base, [campo]: { not: null } },
+      distinct: [campo],
+      select: { [campo]: true } as Prisma.DespesaSelect,
+    })
+    return linhas
+      .map((linha) => String((linha as Record<string, unknown>)[campo] ?? '').trim())
+      .filter(Boolean)
+      .sort((x, y) => x.localeCompare(y, 'pt-BR'))
+  }
+  const [orgaos, unidades, elementos, funcoes, programas, modalidades, tipos, fontes, meses] = await Promise.all([
+    valores('orgaoNome'), valores('unidadeNome'), valores('elementoDespesaNome'), valores('funcao'),
+    valores('programa'), valores('modalidadeLicitacao'), valores('tipoEmpenho'),
+    prisma.despesa.groupBy({ by: ['fonteRecurso', 'fonteRecursoNome'], where: { ...base, fonteRecurso: { not: null } }, orderBy: { fonteRecurso: 'asc' } }),
+    prisma.despesa.aggregate({ where: { ...base, dataEmpenho: { not: null } }, _min: { dataEmpenho: true }, _max: { dataEmpenho: true } }),
+  ])
+  const simples = (lista: string[]): OpcaoFiltro[] => lista.map((v) => ({ value: v, label: v }))
+  const primeiroMes = meses._min.dataEmpenho?.getFullYear() === exercicio ? meses._min.dataEmpenho.getMonth() + 1 : 1
+  const ultimoMes = meses._max.dataEmpenho?.getFullYear() === exercicio ? meses._max.dataEmpenho.getMonth() + 1 : 12
+  const fontesUnicas = new Map<string, string>()
+  for (const f of fontes) if (!fontesUnicas.has(f.fonteRecurso!)) fontesUnicas.set(f.fonteRecurso!, f.fonteRecursoNome ? `${f.fonteRecurso} - ${f.fonteRecursoNome}` : f.fonteRecurso!)
+
+  return {
+    meses: meses._max.dataEmpenho
+      ? NOMES_MESES.map((nome, i) => ({ value: String(i + 1), label: nome })).slice(primeiroMes - 1, ultimoMes)
+      : [],
+    orgaos: simples(orgaos),
+    unidades: simples(unidades),
+    elementos: simples(elementos),
+    funcoes: simples(funcoes),
+    programas: simples(programas),
+    modalidades: simples(modalidades),
+    tiposEmpenho: tipos.map((t) => ({ value: t, label: NOMES_TIPO_EMPENHO[t] || t })),
+    fontes: [...fontesUnicas].map(([value, label]) => ({ value, label })),
+    faixas: FAIXAS_VALOR.map(({ value, label }) => ({ value, label })),
+  }
+}
+
+/** Opcoes dos filtros de receitas do exercicio (sobre as linhas visiveis da receita orcamentaria). */
+export async function getReceitasOpcoesFiltros(exercicio: number) {
+  const visiveis = await receitasVisiveis()
+  const [categorias, fontes, origens] = await Promise.all([
+    prisma.receita.groupBy({ by: ['categoriaEconomica'], where: { exercicio, AND: [visiveis] }, orderBy: { categoriaEconomica: 'asc' } }),
+    prisma.receita.groupBy({ by: ['fonteRecurso', 'fonteRecursoNome'], where: { exercicio, fonteRecurso: { not: null }, AND: [visiveis] }, orderBy: { fonteRecurso: 'asc' } }),
+    // Nivel 2 da arvore da natureza: "1100..." Impostos, "1700..." Transferencias etc.
+    prisma.receita.findMany({ where: { exercicio, nivel: 2 }, select: { codigoNatureza: true, naturezaReceita: true }, orderBy: { codigoNatureza: 'asc' } }),
+  ])
+  const fontesUnicas = new Map<string, string>()
+  for (const f of fontes) if (!fontesUnicas.has(f.fonteRecurso!)) fontesUnicas.set(f.fonteRecurso!, f.fonteRecursoNome ? `${f.fonteRecurso} - ${f.fonteRecursoNome}` : f.fonteRecurso!)
+  const origensUnicas = new Map<string, string>()
+  for (const o of origens) {
+    const prefixo = o.codigoNatureza.slice(0, 2)
+    if (/^\d{2}$/.test(prefixo) && !origensUnicas.has(prefixo)) origensUnicas.set(prefixo, rotuloNatureza(o.naturezaReceita))
+  }
+
+  return {
+    categorias: categorias.map((c) => ({ value: c.categoriaEconomica, label: c.categoriaEconomica })),
+    origens: [...origensUnicas].map(([value, label]) => ({ value, label })),
+    fontes: [...fontesUnicas].map(([value, label]) => ({ value, label })),
+    faixas: FAIXAS_VALOR.map(({ value, label }) => ({ value, label })),
+  }
+}
+
+/** "IMPOSTOS, TAXAS E CONTRIBUIÇÕES DE MELHORIA" -> "Impostos, taxas e contribuições de melhoria". */
+function rotuloNatureza(texto: string) {
+  const limpo = texto.trim().replace(/\.$/, '').toLocaleLowerCase('pt-BR')
+  return limpo.charAt(0).toLocaleUpperCase('pt-BR') + limpo.slice(1)
+}
+
 export async function getDiariasOrgaos(exercicio: number): Promise<string[]> {
   const orgaos = await prisma.diaria.groupBy({
     by: ['orgaoNome'],
@@ -342,6 +438,12 @@ export interface ReceitasFilters {
   search?: string
   /** orcamentaria | uniao | estado (so dados da Fiorilli). */
   tipo?: string
+  /** Codigo da fonte de recurso (ex.: 1.500.0000). */
+  fonteRecurso?: string
+  /** Origem: os dois primeiros digitos da natureza (ex.: 11 = impostos, 17 = transferencias). */
+  origem?: string
+  /** Faixa do valor arrecadado (ver FAIXAS_VALOR). */
+  faixa?: string
   ordenar?: string
   ordem?: string
   fase?: 'previsto' | 'arrecadado' | 'excesso' | 'a_arrecadar'
@@ -358,12 +460,13 @@ export async function filtrosReceita(filters?: ReceitasFilters): Promise<Prisma.
     where.categoriaEconomica = filters.categoria
   }
 
-  if (filters?.search) {
-    where.OR = [
-      { naturezaReceita: { contains: filters.search } },
-      { codigoNatureza: { contains: filters.search } }
-    ]
-  }
+  if (filters?.fonteRecurso) AND.push({ fonteRecurso: filters.fonteRecurso })
+  if (filters?.origem && /^\d{2}$/.test(filters.origem)) AND.push({ codigoNatureza: { startsWith: filters.origem } })
+  const faixa = filtroFaixa(filters?.faixa)
+  if (faixa) AND.push({ valorArrecadado: faixa })
+
+  const busca = filtroTermos<Prisma.ReceitaWhereInput>(['naturezaReceita', 'codigoNatureza', 'fonteRecursoNome'], termosBusca(filters?.search))
+  if (busca) AND.push(busca)
 
   if (filters?.fase === 'previsto') AND.push({ valorPrevisto: { gt: 0 } })
   if (filters?.fase === 'arrecadado') AND.push({ valorArrecadado: { gt: 0 } })
@@ -398,11 +501,12 @@ export async function getReceitasPage(filters?: ReceitasFilters, paginationInput
   return buildPaginatedResult(receitas, total, pagination.page, pagination.pageSize)
 }
 
-export async function getReceitasStats(exercicio?: number, tipo?: string) {
+/** Totais do exercicio; com `filters`, os mesmos filtros da listagem (menos a fase). */
+export async function getReceitasStats(exercicio?: number, filters?: Omit<ReceitasFilters, 'exercicio' | 'fase'>) {
   const year = exercicio || new Date().getFullYear()
   const receitas = await prisma.receita.aggregate({
     _sum: { valorPrevisto: true, valorArrecadado: true },
-    where: { exercicio: year, AND: [await receitasVisiveis(tipo)] }
+    where: await filtrosReceita({ ...filters, exercicio: year, fase: undefined })
   })
   const previsto = receitas._sum.valorPrevisto || 0
   const arrecadado = receitas._sum.valorArrecadado || 0
@@ -420,6 +524,16 @@ export interface DespesasFilters {
   /** Nome ou CPF/CNPJ do credor. */
   credor?: string
   fonteRecurso?: string
+  /** Mes do empenho (1 a 12). */
+  mes?: number
+  unidade?: string
+  funcao?: string
+  programa?: string
+  modalidade?: string
+  /** OR, ES, GL ou AN. */
+  tipoEmpenho?: string
+  /** Faixa do valor empenhado (ver FAIXAS_VALOR). */
+  faixa?: string
   ordenar?: string
   ordem?: string
   fase?: 'empenhado' | 'liquidado' | 'pago' | 'a_liquidar' | 'liquidado_a_pagar'
@@ -448,15 +562,19 @@ export async function filtrosDespesa(filters?: DespesasFilters): Promise<Prisma.
     AND.push({ OR: [{ credorNome: { contains: filters.credor } }, { credorCpfCnpj: { contains: filters.credor } }] })
   }
 
-  if (filters?.search) {
-    AND.push({
-      OR: [
-        { objeto: { contains: filters.search } },
-        { credorNome: { contains: filters.search } },
-        { numeroEmpenho: { contains: filters.search } }
-      ]
-    })
+  if (filters?.mes && filters.mes >= 1 && filters.mes <= 12) {
+    AND.push({ dataEmpenho: { gte: new Date(year, filters.mes - 1, 1), lt: new Date(year, filters.mes, 1) } })
   }
+  if (filters?.unidade) AND.push({ unidadeNome: filters.unidade })
+  if (filters?.funcao) AND.push({ funcao: filters.funcao })
+  if (filters?.programa) AND.push({ programa: filters.programa })
+  if (filters?.modalidade) AND.push({ modalidadeLicitacao: filters.modalidade })
+  if (filters?.tipoEmpenho) AND.push({ tipoEmpenho: filters.tipoEmpenho })
+  const faixa = filtroFaixa(filters?.faixa)
+  if (faixa) AND.push({ valorEmpenhado: faixa })
+
+  const busca = filtroTermos<Prisma.DespesaWhereInput>(['objeto', 'credorNome', 'numeroEmpenho'], termosBusca(filters?.search))
+  if (busca) AND.push(busca)
 
   if (filters?.fase === 'empenhado') AND.push({ valorEmpenhado: { gt: 0 } })
   if (filters?.fase === 'liquidado') AND.push({ valorLiquidado: { gt: 0 } })
@@ -699,13 +817,8 @@ export async function filtrosLicitacao(filters?: LicitacoesFilters): Promise<Pri
     where.modalidade = filters.modalidade
   }
 
-  if (filters?.search) {
-    where.OR = [
-      { objeto: { contains: filters.search } },
-      { numero: { contains: filters.search } },
-      { numeroProcesso: { contains: filters.search } }
-    ]
-  }
+  const busca = filtroTermos<Prisma.LicitacaoWhereInput>(['objeto', 'numero', 'numeroProcesso'], termosBusca(filters?.search))
+  if (busca) (where.AND as Prisma.LicitacaoWhereInput[]).push(busca)
 
   return where
 }
@@ -783,15 +896,8 @@ export async function filtrosContrato(filters?: ContratosFilters): Promise<Prism
     AND.push({ OR: [{ contratadoNome: { contains: filters.fornecedor } }, { contratadoCnpj: { contains: filters.fornecedor } }] })
   }
 
-  if (filters?.search) {
-    AND.push({
-      OR: [
-        { objeto: { contains: filters.search } },
-        { contratadoNome: { contains: filters.search } },
-        { numero: { contains: filters.search } }
-      ]
-    })
-  }
+  const busca = filtroTermos<Prisma.ContratoWhereInput>(['objeto', 'contratadoNome', 'numero'], termosBusca(filters?.search))
+  if (busca) AND.push(busca)
 
   where.AND = AND
   return where
@@ -867,9 +973,8 @@ export function filtrosDiaria(filters?: DiariasFilters): Prisma.DiariaWhereInput
   if (filters?.favorecido) {
     AND.push({ OR: [{ favorecido: { contains: filters.favorecido } }, { cargo: { contains: filters.favorecido } }] })
   }
-  if (filters?.search) {
-    AND.push({ OR: [{ descricao: { contains: filters.search } }, { favorecido: { contains: filters.search } }] })
-  }
+  const busca = filtroTermos<Prisma.DiariaWhereInput>(['descricao', 'favorecido'], termosBusca(filters?.search))
+  if (busca) AND.push(busca)
 
   if (AND.length > 0) where.AND = AND
   return where
@@ -963,70 +1068,51 @@ export async function getTransferenciasPage(filters?: TransferenciasFilters, pag
 // Servidores
 export interface ServidoresFilters {
   anoReferencia?: number
+  mesReferencia?: number
   vinculo?: string
   search?: string
   lotacao?: string
+  orgao?: string
+  cargo?: string
   ordenar?: string
   ordem?: string
 }
 
 export const SERVIDORES_CAMPOS_ORDENACAO = ['nome', 'cargo', 'lotacao', 'vinculo', 'mesReferencia', 'remuneracaoBruta', 'remuneracaoLiquida'] as const
 
-export async function getServidores(filters?: ServidoresFilters) {
-  const year = filters?.anoReferencia || new Date().getFullYear()
-  const where: Prisma.ServidorWhereInput = { anoReferencia: year }
-  
-  if (filters?.vinculo) {
-    where.vinculo = filters.vinculo
+export function filtrosServidor(filters?: ServidoresFilters): Prisma.ServidorWhereInput {
+  const where: Prisma.ServidorWhereInput = {
+    anoReferencia: filters?.anoReferencia || new Date().getFullYear(),
   }
-  
+  const AND: Prisma.ServidorWhereInput[] = []
+
+  if (filters?.mesReferencia) where.mesReferencia = filters.mesReferencia
   if (filters?.lotacao) {
-    where.lotacao = filters.lotacao
+    AND.push({ lotacao: filters.lotacao })
   }
-  
-  if (filters?.search) {
-    where.OR = [
-      { nome: { contains: filters.search } },
-      { matricula: { contains: filters.search } },
-      { cargo: { contains: filters.search } },
-      { funcao: { contains: filters.search } },
-      { lotacao: { contains: filters.search } },
-      { orgaoNome: { contains: filters.search } },
-      { vinculo: { contains: filters.search } }
-    ]
-  }
-  
+  if (filters?.orgao) AND.push({ orgaoNome: filters.orgao })
+  if (filters?.cargo) AND.push({ cargo: { contains: filters.cargo } })
+  if (filters?.vinculo) AND.push(filtroVinculo(filters.vinculo))
+  const busca = filtroTermos<Prisma.ServidorWhereInput>(CAMPOS_BUSCA_SERVIDOR, termosBusca(filters?.search), sinonimosVinculo)
+  if (busca) AND.push(busca)
+  if (AND.length > 0) where.AND = AND
+  return where
+}
+
+/** Campos do cadastro pesquisados pela busca livre de servidores (secretaria = orgaoNome). */
+const CAMPOS_BUSCA_SERVIDOR = ['nome', 'matricula', 'cargo', 'funcao', 'lotacao', 'orgaoNome', 'vinculo'] as const
+
+export async function getServidores(filters?: ServidoresFilters) {
   return getEntityWithAnexos('servidor', prisma.servidor.findMany({
-    where,
+    where: filtrosServidor(filters),
     orderBy: { nome: 'asc' }
   }))
 }
 
 export async function getServidoresPage(filters?: ServidoresFilters, paginationInput?: PaginationInput) {
-  const year = filters?.anoReferencia || new Date().getFullYear()
-  const where: Prisma.ServidorWhereInput = { anoReferencia: year }
+  const where = filtrosServidor(filters)
   const pagination = getPagination(paginationInput)
   const ordem = ordenacao(SERVIDORES_CAMPOS_ORDENACAO, filters?.ordenar, filters?.ordem) ?? { nome: 'asc' as const }
-
-  if (filters?.vinculo) {
-    where.vinculo = filters.vinculo
-  }
-
-  if (filters?.lotacao) {
-    where.lotacao = filters.lotacao
-  }
-
-  if (filters?.search) {
-    where.OR = [
-      { nome: { contains: filters.search } },
-      { matricula: { contains: filters.search } },
-      { cargo: { contains: filters.search } },
-      { funcao: { contains: filters.search } },
-      { lotacao: { contains: filters.search } },
-      { orgaoNome: { contains: filters.search } },
-      { vinculo: { contains: filters.search } }
-    ]
-  }
 
   const [servidores, total] = await Promise.all([
     getEntityWithAnexos('servidor', prisma.servidor.findMany({
@@ -1042,46 +1128,259 @@ export async function getServidoresPage(filters?: ServidoresFilters, paginationI
 }
 
 export async function getGlobalSearch(query: string, ano?: number) {
-  if (!query) return { despesas: [], receitas: [], licitacoes: [], contratos: [], servidores: [] }
+  const termos = termosBusca(query)
+  const vazio = { despesas: 0, receitas: 0, licitacoes: 0, contratos: 0, servidores: 0 }
+  if (termos.length === 0) return { atalhos: [], despesas: [], receitas: [], licitacoes: [], contratos: [], servidores: [], totais: vazio }
+
+  const sufixoAno = ano ? `?ano=${ano}` : ''
+  const modulos = [
+    { id: 'despesas', titulo: 'Despesas públicas', descricao: 'Empenhos, liquidações, pagamentos, credores e órgãos', href: `/despesas${sufixoAno}`, termos: ['despesa', 'despesas', 'empenho', 'pagamento', 'gasto'] },
+    { id: 'receitas', titulo: 'Receitas públicas', descricao: 'Previsão, arrecadação, natureza e fonte de recursos', href: `/receitas${sufixoAno}`, termos: ['receita', 'receitas', 'arrecadacao'] },
+    { id: 'licitacoes', titulo: 'Licitações', descricao: 'Processos, modalidades, objetos, situação e valores', href: `/licitacoes${sufixoAno}`, termos: ['licitacao', 'licitacoes', 'processo licitatorio', 'pregao', 'dispensa'] },
+    { id: 'contratos', titulo: 'Contratos', descricao: 'Contratados, objetos, vigências e valores', href: `/contratos${sufixoAno}`, termos: ['contrato', 'contratos', 'contratado', 'fornecedor'] },
+    { id: 'servidores', titulo: 'Servidores públicos', descricao: 'Nome, matrícula, cargo, função, lotação e remuneração', href: `/servidores${sufixoAno}`, termos: ['servidor', 'servidores', 'funcionario', 'cargo', 'lotacao', 'salario', 'folha'] },
+    { id: 'convenios', titulo: 'Convênios', descricao: 'Convênios, concedentes, objetos e repasses', href: `/convenios${sufixoAno}`, termos: ['convenio', 'convenios', 'concedente'] },
+    { id: 'diarias', titulo: 'Diárias', descricao: 'Favorecidos, viagens, empenhos e valores', href: `/diarias${sufixoAno}`, termos: ['diaria', 'diarias', 'viagem'] },
+    { id: 'transferencias', titulo: 'Transferências', descricao: 'Repasses entre entidades municipais', href: `/transferencias${sufixoAno}`, termos: ['transferencia', 'transferencias', 'repasse'] },
+    { id: 'esic', titulo: 'Acesso à Informação (e-SIC)', descricao: 'Solicite e acompanhe informações públicas', href: '/esic', termos: ['esic', 'e-sic', 'acesso a informacao', 'lai', 'pedido de informacao'] },
+    { id: 'dados-abertos', titulo: 'Dados Abertos', descricao: 'Bases públicas em CSV, JSON e API', href: '/dados-abertos', termos: ['dados abertos', 'csv', 'json', 'api'] },
+  ]
+  // Atalho aparece se algum termo (3+ letras) for parte de uma palavra-chave da área, ou vice-versa.
+  const termosAtalho = [normalizarTexto(query), ...termos.map(normalizarTexto)].filter((termo) => termo.length >= 3)
+  const atalhos = modulos.filter((modulo) => modulo.termos.some((chave) => termosAtalho.some((termo) => chave.includes(termo) || termo.includes(chave))))
 
   const [despesasWhere, receitasWhere, licitacoesWhere, contratosWhere] = await Promise.all([
     despesasVisiveis(), receitasVisiveis(), licitacoesVisiveis(), contratosVisiveis(),
   ])
 
-  const [despesas, receitas, licitacoes, contratos, servidores] = await Promise.all([
-    prisma.despesa.findMany({
-      where: { exercicio: ano, OR: [{ credorNome: { contains: query } }, { credorCpfCnpj: { contains: query } }, { objeto: { contains: query } }, { numeroEmpenho: { contains: query } }], AND: [despesasWhere] },
-      take: 5
-    }),
-    prisma.receita.findMany({
-      where: { exercicio: ano, OR: [{ naturezaReceita: { contains: query } }, { categoriaEconomica: { contains: query } }, { fonteRecursoNome: { contains: query } }], AND: [receitasWhere] },
-      take: 5
-    }),
-    prisma.licitacao.findMany({
-      where: { ano, OR: [{ objeto: { contains: query } }, { numero: { contains: query } }, { modalidade: { contains: query } }], AND: [licitacoesWhere] },
-      take: 5
-    }),
-    prisma.contrato.findMany({
-      where: { ano, OR: [{ objeto: { contains: query } }, { contratadoNome: { contains: query } }, { numero: { contains: query } }, { contratadoCnpj: { contains: query } }], AND: [contratosWhere] },
-      take: 5
-    }),
-    prisma.servidor.findMany({
-      where: { anoReferencia: ano, OR: [{ nome: { contains: query } }, { matricula: { contains: query } }, { cargo: { contains: query } }, { lotacao: { contains: query } }] },
-      take: 5
-    })
+  const onde = {
+    despesa: { exercicio: ano, AND: [despesasWhere, filtroTermos<Prisma.DespesaWhereInput>(['credorNome', 'credorCpfCnpj', 'objeto', 'historico', 'numeroEmpenho', 'orgaoNome', 'unidadeNome', 'elementoDespesaNome', 'funcao', 'programa', 'acao', 'fonteRecursoNome'], termos)!] } satisfies Prisma.DespesaWhereInput,
+    receita: { exercicio: ano, AND: [receitasWhere, filtroTermos<Prisma.ReceitaWhereInput>(['naturezaReceita', 'codigoNatureza', 'categoriaEconomica', 'fonteRecurso', 'fonteRecursoNome', 'tipoReceita'], termos)!] } satisfies Prisma.ReceitaWhereInput,
+    licitacao: { ano, AND: [licitacoesWhere, filtroTermos<Prisma.LicitacaoWhereInput>(['objeto', 'objetoResumido', 'numero', 'numeroProcesso', 'numeroEdital', 'modalidade', 'status', 'orgaoNome', 'criterioJulgamento', 'justificativa'], termos)!] } satisfies Prisma.LicitacaoWhereInput,
+    contrato: { ano, AND: [contratosWhere, filtroTermos<Prisma.ContratoWhereInput>(['objeto', 'objetoResumido', 'contratadoNome', 'numero', 'contratadoCnpj', 'orgaoNome', 'gestorNome', 'fiscalNome', 'modalidade', 'status'], termos)!] } satisfies Prisma.ContratoWhereInput,
+    servidor: { anoReferencia: ano, ...(await competenciaRecenteServidores(ano)), AND: [filtroTermos<Prisma.ServidorWhereInput>(CAMPOS_BUSCA_SERVIDOR, termos, sinonimosVinculo)!] } satisfies Prisma.ServidorWhereInput,
+  }
+
+  const [despesas, receitas, licitacoes, contratos, servidores, totais] = await Promise.all([
+    prisma.despesa.findMany({ where: onde.despesa, orderBy: { dataEmpenho: 'desc' }, take: 5 }),
+    prisma.receita.findMany({ where: onde.receita, take: 5 }),
+    prisma.licitacao.findMany({ where: onde.licitacao, orderBy: { dataAbertura: 'desc' }, take: 5 }),
+    prisma.contrato.findMany({ where: onde.contrato, orderBy: { dataInicioVigencia: 'desc' }, take: 5 }),
+    prisma.servidor.findMany({ where: onde.servidor, orderBy: { nome: 'asc' }, take: 5 }),
+    Promise.all([
+      prisma.despesa.count({ where: onde.despesa }),
+      prisma.receita.count({ where: onde.receita }),
+      prisma.licitacao.count({ where: onde.licitacao }),
+      prisma.contrato.count({ where: onde.contrato }),
+      prisma.servidor.count({ where: onde.servidor }),
+    ]).then(([despesas, receitas, licitacoes, contratos, servidores]) => ({ despesas, receitas, licitacoes, contratos, servidores })),
   ])
 
-  return { despesas, receitas, licitacoes, contratos, servidores }
+  return { atalhos, despesas, receitas, licitacoes, contratos, servidores, totais }
 }
 
-export async function getServidoresStats(anoReferencia?: number) {
-  const year = anoReferencia || new Date().getFullYear()
-  const total = await prisma.servidor.count({ where: { anoReferencia: year } })
-  const totalRemuneracao = await prisma.servidor.aggregate({
-    _sum: { remuneracaoBruta: true },
-    where: { anoReferencia: year }
+/**
+ * A folha se repete todo mês. Na busca global, os servidores vêm só da competência mais recente
+ * (do ano pedido, se houver), para não listar a mesma pessoa uma vez por mês.
+ */
+async function competenciaRecenteServidores(ano?: number): Promise<Prisma.ServidorWhereInput> {
+  const recente = await prisma.servidor.findFirst({
+    where: { anoReferencia: ano ?? { not: null }, mesReferencia: { not: null } },
+    orderBy: [{ anoReferencia: 'desc' }, { mesReferencia: 'desc' }],
+    select: { anoReferencia: true, mesReferencia: true },
   })
-  return { total, totalRemuneracao: totalRemuneracao._sum.remuneracaoBruta || 0 }
+  return recente ? { anoReferencia: recente.anoReferencia, mesReferencia: recente.mesReferencia } : {}
+}
+
+export async function getServidoresCompetencias() {
+  return prisma.servidor.groupBy({
+    by: ['anoReferencia', 'mesReferencia'],
+    where: { anoReferencia: { not: null }, mesReferencia: { not: null } },
+    _count: true,
+    orderBy: [{ anoReferencia: 'desc' }, { mesReferencia: 'desc' }],
+  })
+}
+
+export async function getServidoresOpcoesFiltros(anoReferencia: number, mesReferencia: number) {
+  const where: Prisma.ServidorWhereInput = { anoReferencia, mesReferencia }
+  const [orgaos, lotacoes, cargos, vinculos] = await Promise.all([
+    prisma.servidor.groupBy({ by: ['orgaoNome'], where: { ...where, orgaoNome: { not: null } }, orderBy: { orgaoNome: 'asc' } }),
+    prisma.servidor.groupBy({ by: ['lotacao'], where: { ...where, lotacao: { not: null } }, orderBy: { lotacao: 'asc' } }),
+    prisma.servidor.groupBy({ by: ['cargo'], where: { ...where, cargo: { not: '' } }, orderBy: { cargo: 'asc' } }),
+    prisma.servidor.groupBy({ by: ['vinculo'], where, _count: true }),
+  ])
+  const unicos = (valores: Array<string | null>) => {
+    const vistos = new Set<string>()
+    return valores.filter((valor): valor is string => {
+      if (!valor?.trim()) return false
+      const chave = normalizarTexto(valor)
+      if (vistos.has(chave)) return false
+      vistos.add(chave)
+      return true
+    })
+  }
+  return {
+    orgaos: unicos(orgaos.map((item) => item.orgaoNome)),
+    lotacoes: unicos(lotacoes.map((item) => item.lotacao)),
+    cargos: unicos(cargos.map((item) => item.cargo)),
+    vinculos: opcoesVinculo(vinculos.map((item) => ({ vinculo: item.vinculo, total: item._count }))),
+  }
+}
+
+/** Categorias de vínculo presentes na competência, da mais numerosa para a menor. */
+function opcoesVinculo(linhas: Array<{ vinculo: string; total: number }>) {
+  const totais = new Map<string, { label: string; total: number }>()
+  for (const { vinculo, total } of linhas) {
+    const categoria = categoriaVinculo(vinculo)
+    // Vínculo fora das categorias conhecidas vira opção própria, filtrada pelo texto exato.
+    const valor = categoria === 'outro' ? vinculo : categoria
+    const label = categoria === 'outro' ? vinculo.charAt(0).toLocaleUpperCase('pt-BR') + vinculo.slice(1) : VINCULOS[categoria].label
+    const atual = totais.get(valor)
+    totais.set(valor, { label, total: (atual?.total ?? 0) + total })
+  }
+  return [...totais].sort((a, b) => b[1].total - a[1].total).map(([value, { label, total }]) => ({ value, label, total }))
+}
+
+export interface ServidoresDashboard {
+  total: number
+  totalRemuneracao: number
+  totalLiquido: number
+  totalBase: number
+  totalGratificacoes: number
+  totalAdicionais: number
+  totalIndenizacoes: number
+  totalDescontos: number
+  mediaBruta: number
+  medianaBruta: number
+  porSecretaria: Array<{ nome: string; total: number; servidores: number }>
+  porLotacao: Array<{ nome: string; total: number; servidores: number }>
+  porCargo: Array<{ nome: string; total: number; servidores: number }>
+  porVinculo: Array<{ nome: string; total: number; servidores: number }>
+  faixasSalariais: Array<{ nome: string; servidores: number; percentual: number }>
+  maioresRemuneracoes: Array<{ id: string; nome: string; cargo: string; lotacao: string | null; valor: number }>
+  maioresGratificacoes: Array<{ id: string; nome: string; cargo: string; lotacao: string | null; valor: number }>
+  maioresAumentos: Array<{ id: string; nome: string; cargo: string; lotacao: string | null; valor: number; valorAnterior: number; valorAtual: number; referenciaAnterior: string; referenciaAtual: string }>
+}
+
+export async function getServidoresDashboard(filters?: ServidoresFilters): Promise<ServidoresDashboard> {
+  const where = filtrosServidor(filters)
+  const [totais, secretarias, lotacoes, cargos, vinculos, maiores, gratificacoes, valores] = await Promise.all([
+    prisma.servidor.aggregate({
+      where,
+      _count: true,
+      _sum: {
+        remuneracaoBruta: true, remuneracaoLiquida: true, remuneracaoBase: true,
+        gratificacoes: true, adicionais: true, indenizacoes: true,
+        impostoRenda: true, previdencia: true, outrosDescontos: true,
+      },
+      _avg: { remuneracaoBruta: true },
+    }),
+    prisma.servidor.groupBy({ by: ['orgaoNome'], where, _sum: { remuneracaoBruta: true }, _count: true, orderBy: { _sum: { remuneracaoBruta: 'desc' } }, take: 12 }),
+    prisma.servidor.groupBy({ by: ['lotacao'], where, _sum: { remuneracaoBruta: true }, _count: true, orderBy: { _sum: { remuneracaoBruta: 'desc' } }, take: 12 }),
+    prisma.servidor.groupBy({ by: ['cargo'], where, _sum: { remuneracaoBruta: true }, _count: true, orderBy: { _sum: { remuneracaoBruta: 'desc' } }, take: 12 }),
+    prisma.servidor.groupBy({ by: ['vinculo'], where, _sum: { remuneracaoBruta: true }, _count: true, orderBy: { _sum: { remuneracaoBruta: 'desc' } }, take: 12 }),
+    prisma.servidor.findMany({ where, orderBy: { remuneracaoBruta: 'desc' }, take: 8, select: { id: true, nome: true, cargo: true, lotacao: true, remuneracaoBruta: true } }),
+    prisma.servidor.findMany({ where: { AND: [where, { gratificacoes: { gt: 0 } }] }, orderBy: { gratificacoes: 'desc' }, take: 8, select: { id: true, nome: true, cargo: true, lotacao: true, gratificacoes: true } }),
+    prisma.servidor.findMany({ where: { AND: [where, { remuneracaoBruta: { not: null } }] }, orderBy: { remuneracaoBruta: 'asc' }, select: { remuneracaoBruta: true } }),
+  ])
+
+  const lista = valores.map((item) => item.remuneracaoBruta || 0)
+  const meio = Math.floor(lista.length / 2)
+  const mediana = lista.length === 0 ? 0 : lista.length % 2 ? lista[meio] : (lista[meio - 1] + lista[meio]) / 2
+  const descontos = (totais._sum.impostoRenda || 0) + (totais._sum.previdencia || 0) + (totais._sum.outrosDescontos || 0)
+  const faixas = [
+    { nome: 'Abaixo de R$ 2 mil', minimo: 0, maximo: 2_000 },
+    { nome: 'R$ 2 mil a R$ 4 mil', minimo: 2_000, maximo: 4_000 },
+    { nome: 'R$ 4 mil a R$ 8 mil', minimo: 4_000, maximo: 8_000 },
+    { nome: 'R$ 8 mil a R$ 15 mil', minimo: 8_000, maximo: 15_000 },
+    { nome: 'Acima de R$ 15 mil', minimo: 15_000, maximo: Number.POSITIVE_INFINITY },
+  ].map((faixa, indice, todas) => {
+    const servidores = lista.filter((valor) => valor >= faixa.minimo && (indice === todas.length - 1 ? valor <= faixa.maximo : valor < faixa.maximo)).length
+    return { nome: faixa.nome, servidores, percentual: lista.length ? servidores / lista.length * 100 : 0 }
+  })
+  const grupos = <T extends { _sum: { remuneracaoBruta: number | null }; _count: number }>(itens: T[], nome: (item: T) => string | null) =>
+    itens.map((item) => ({ nome: nome(item) || 'Não informado', total: item._sum.remuneracaoBruta || 0, servidores: item._count }))
+
+  let maioresAumentos: ServidoresDashboard['maioresAumentos'] = []
+  if (filters?.anoReferencia && filters.mesReferencia) {
+    const anterior = filters.mesReferencia === 1
+      ? { ano: filters.anoReferencia - 1, mes: 12 }
+      : { ano: filters.anoReferencia, mes: filters.mesReferencia - 1 }
+    const campos = { id: true, nome: true, matricula: true, cargo: true, lotacao: true, remuneracaoBruta: true } as const
+    const [atuais, anteriores] = await Promise.all([
+      prisma.servidor.findMany({ where, select: campos }),
+      prisma.servidor.findMany({ where: filtrosServidor({ ...filters, anoReferencia: anterior.ano, mesReferencia: anterior.mes }), select: campos }),
+    ])
+    const porMatricula = new Map(anteriores.filter((item) => item.matricula).map((item) => [item.matricula, item]))
+    maioresAumentos = atuais.flatMap((item) => {
+      const registroAnterior = item.matricula ? porMatricula.get(item.matricula) : undefined
+      const valorAtual = item.remuneracaoBruta || 0
+      const valorAnterior = registroAnterior?.remuneracaoBruta || 0
+      const valor = valorAtual - valorAnterior
+      return registroAnterior && valor > 0 ? [{ id: item.id, nome: item.nome, cargo: item.cargo, lotacao: item.lotacao, valor, valorAnterior, valorAtual, referenciaAnterior: `${String(anterior.mes).padStart(2, '0')}/${anterior.ano}`, referenciaAtual: `${String(filters.mesReferencia).padStart(2, '0')}/${filters.anoReferencia}` }] : []
+    }).sort((a, b) => b.valor - a.valor).slice(0, 7)
+  }
+
+  return {
+    total: totais._count,
+    totalRemuneracao: totais._sum.remuneracaoBruta || 0,
+    totalLiquido: totais._sum.remuneracaoLiquida || 0,
+    totalBase: totais._sum.remuneracaoBase || 0,
+    totalGratificacoes: totais._sum.gratificacoes || 0,
+    totalAdicionais: totais._sum.adicionais || 0,
+    totalIndenizacoes: totais._sum.indenizacoes || 0,
+    totalDescontos: descontos,
+    mediaBruta: totais._avg.remuneracaoBruta || 0,
+    medianaBruta: mediana,
+    porSecretaria: grupos(secretarias, (item) => item.orgaoNome),
+    porLotacao: grupos(lotacoes, (item) => item.lotacao),
+    porCargo: grupos(cargos, (item) => item.cargo),
+    porVinculo: grupos(vinculos, (item) => item.vinculo),
+    faixasSalariais: faixas,
+    maioresRemuneracoes: maiores.map((item) => ({ ...item, valor: item.remuneracaoBruta || 0 })),
+    maioresGratificacoes: gratificacoes.map((item) => ({ ...item, valor: item.gratificacoes || 0 })),
+    maioresAumentos,
+  }
+}
+
+export type TipoRankingServidor = 'remuneracao' | 'gratificacao' | 'orgao' | 'lotacao' | 'cargo' | 'vinculo'
+
+export async function getServidoresRankingDetalhes(filters: ServidoresFilters, tipo: TipoRankingServidor, valor?: string, limite = 100, maximo = 100) {
+  const base = filtrosServidor(filters)
+  const recorte: Prisma.ServidorWhereInput = tipo === 'orgao' && valor
+    ? { orgaoNome: valor }
+    : tipo === 'cargo' && valor
+      ? { cargo: valor }
+      : tipo === 'lotacao' && valor
+        ? { lotacao: valor }
+      : tipo === 'vinculo' && valor
+        ? { vinculo: valor }
+        : tipo === 'gratificacao'
+          ? { gratificacoes: { gt: 0 } }
+          : {}
+  const where: Prisma.ServidorWhereInput = { AND: [base, recorte] }
+  const orderBy: Prisma.ServidorOrderByWithRelationInput = tipo === 'gratificacao'
+    ? { gratificacoes: 'desc' }
+    : { remuneracaoBruta: 'desc' }
+  const take = Math.min(Math.max(limite, 1), maximo)
+  const [servidores, total] = await Promise.all([
+    prisma.servidor.findMany({
+      where,
+      orderBy: [orderBy, { nome: 'asc' }],
+      take,
+      select: {
+        id: true, nome: true, matricula: true, cargo: true, lotacao: true, orgaoNome: true, vinculo: true,
+        remuneracaoBruta: true, remuneracaoLiquida: true, gratificacoes: true,
+      },
+    }),
+    prisma.servidor.count({ where }),
+  ])
+  return { servidores, total, exibidos: servidores.length }
+}
+
+export async function getServidoresStats(anoReferencia?: number, mesReferencia?: number) {
+  const dashboard = await getServidoresDashboard({ anoReferencia, mesReferencia })
+  return { total: dashboard.total, totalRemuneracao: dashboard.totalRemuneracao }
 }
 
 // Convênios

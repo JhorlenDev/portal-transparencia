@@ -1,5 +1,9 @@
+"use client"
+
 import type { CSSProperties, ReactNode } from "react"
 import Link from "next/link"
+import { BarChart3 } from "lucide-react"
+import { PainelRecolhivel } from "@/components/ui/painel-recolhivel"
 
 export interface ExecutionIndicator {
   label: string
@@ -13,10 +17,27 @@ export interface ExecutionIndicator {
   active?: boolean
 }
 
-export function ExecutionIndicators({ title, subtitle, items }: { title: string; subtitle: string; items: ExecutionIndicator[] }) {
+interface ExecutionIndicatorsProps {
+  title: string
+  subtitle: string
+  items: ExecutionIndicator[]
+  /** Painel recolhível (accordion), fechado ao abrir a página. */
+  collapsible?: boolean
+}
+
+export function ExecutionIndicators({ title, subtitle, items, collapsible = false }: ExecutionIndicatorsProps) {
+  const grade = <IndicatorsGrid items={items} />
+  if (collapsible) return <PainelRecolhivel titulo={title} subtitulo={subtitle} icone={<BarChart3 />} className="mb-3">{grade}</PainelRecolhivel>
   return (
     <section className="mb-5" aria-label={title}>
       <div className="mb-2 flex flex-wrap items-baseline gap-x-2"><h2 className="text-sm font-bold text-institutional">{title}</h2><p className="text-[11px] text-text-secondary">{subtitle}</p></div>
+      {grade}
+    </section>
+  )
+}
+
+function IndicatorsGrid({ items }: { items: ExecutionIndicator[] }) {
+  return (
       <div className={`grid grid-cols-2 gap-3 ${items.length >= 5 ? 'lg:grid-cols-5' : items.length === 4 ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
         {items.map((item) => {
           const content = <>
@@ -40,6 +61,5 @@ export function ExecutionIndicators({ title, subtitle, items }: { title: string;
           return item.href ? <Link key={item.label} href={item.href} aria-pressed={item.active} className={className} style={activeStyle}>{content}</Link> : <div key={item.label} className={className}>{content}</div>
         })}
       </div>
-    </section>
   )
 }

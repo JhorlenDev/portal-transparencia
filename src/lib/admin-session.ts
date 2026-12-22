@@ -7,11 +7,16 @@
 
 export const COOKIE_SESSAO = 'pt_admin'
 export const COOKIE_NONCE_DRIVE = 'pt_drive_nonce'
+/** Sessao separada do dashboard de servidores (senha propria, DASHBOARD_PASSWORD). */
+export const COOKIE_DASHBOARD = 'pt_dashboard'
+
+/** Quem a sessao autoriza: o painel administrativo ou so o dashboard de servidores. */
+export type EscopoSessao = 'admin' | 'dashboard'
 
 const DURACAO_PADRAO_HORAS = 12
 
 interface Payload {
-  sub: string
+  sub: EscopoSessao
   iat: number
   exp: number
 }
@@ -75,10 +80,23 @@ export async function conferirSenha(senha: string): Promise<boolean> {
   return comparaSegura(senha, esperada)
 }
 
-export async function criarTokenSessao(horas = DURACAO_PADRAO_HORAS): Promise<{ token: string; expiraEm: Date }> {
+export function dashboardHabilitado(): boolean {
+  return Boolean(process.env.DASHBOARD_PASSWORD && process.env.DASHBOARD_PASSWORD.length > 0)
+}
+
+export async function conferirSenhaDashboard(senha: string): Promise<boolean> {
+  const esperada = process.env.DASHBOARD_PASSWORD ?? ''
+  if (!esperada) return false
+  return comparaSegura(senha, esperada)
+}
+
+export async function criarTokenSessao(
+  horas = DURACAO_PADRAO_HORAS,
+  escopo: EscopoSessao = 'admin'
+): Promise<{ token: string; expiraEm: Date }> {
   const agora = Date.now()
   const payload: Payload = {
-    sub: 'admin',
+    sub: escopo,
     iat: Math.floor(agora / 1000),
     exp: Math.floor(agora / 1000) + horas * 3600,
   }
@@ -92,7 +110,10 @@ export async function criarTokenSessao(horas = DURACAO_PADRAO_HORAS): Promise<{ 
   }
 }
 
-export async function validarTokenSessao(token: string | undefined | null): Promise<boolean> {
+export async function validarTokenSessao(
+  token: string | undefined | null,
+  escopo: EscopoSessao = 'admin'
+): Promise<boolean> {
   if (!token) return false
 
   const partes = token.split('.')
@@ -115,10 +136,18 @@ export async function validarTokenSessao(token: string | undefined | null): Prom
 
   try {
     const payload = JSON.parse(new TextDecoder().decode(b64urlDecode(corpo))) as Payload
-    return payload.sub === 'admin' && payload.exp * 1000 > Date.now()
+    return payload.sub === escopo && payload.exp * 1000 > Date.now()
   } catch {
     return false
   }
+}
+
+/** O dashboard abre com a sessao propria dele ou com a do administrador. */
+export async function acessoDashboardLiberado(cookies: { get(nome: string): { value: string } | undefined }): Promise<boolean> {
+  return (
+    (await validarTokenSessao(cookies.get(COOKIE_DASHBOARD)?.value, 'dashboard')) ||
+    (await validarTokenSessao(cookies.get(COOKIE_SESSAO)?.value, 'admin'))
+  )
 }
 
 export function opcoesCookie(expiraEm: Date) {

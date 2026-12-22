@@ -5,7 +5,6 @@ import Image from "next/image"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { ArrowLeftRight, CalendarDays, CloudSun, Database, FileText, HandCoins, Info, Menu, MessageSquare, Plane, Scale, TrendingUp, Users, WalletCards, X } from "lucide-react"
-import { Button } from "@/components/ui/button"
 
 const menuItems = [
   { title: "Receitas", href: "/receitas", icon: TrendingUp },
@@ -70,7 +69,6 @@ interface HeaderProps {
 export default function Header({ config, ultimaAtualizacao, horariosAtualizacao = "00:00,01:00,02:00,03:00,04:00,05:00,06:00,07:00,08:00,09:00,10:00,11:00,12:00,13:00,14:00,15:00,16:00,17:00,18:00,19:00,20:00,21:00,22:00,23:00" }: HeaderProps) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [temperatura, setTemperatura] = useState<number | null>(null)
   const [condicao, setCondicao] = useState("Clima em Tefé")
   const [fonteClima, setFonteClima] = useState<string | null>(null)
@@ -146,24 +144,24 @@ export default function Header({ config, ultimaAtualizacao, horariosAtualizacao 
       </a>
 
       <header className="sticky top-0 z-[60] border-b border-border-subtle bg-white shadow-[0_4px_14px_rgba(18,52,91,0.10)]">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center justify-between gap-4">
-            <Link href={hrefComAno("/", anoGlobal)} className="flex min-w-0 items-center gap-3">
+        <div className="container mx-auto px-3 py-2.5 sm:px-4 sm:py-4">
+          <div className="flex items-center justify-between gap-2 sm:gap-4">
+            <Link href={hrefComAno("/", anoGlobal)} className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
               <Image
                 src="/logo-portal-transparencia.png"
                 alt="Logotipo do Portal da Transparência de Tefé"
                 width={784}
                 height={803}
-                className="h-14 w-auto shrink-0 object-contain sm:h-16"
+                className="h-11 w-auto shrink-0 object-contain sm:h-16"
                 priority
               />
-              <div className="hidden min-w-0 sm:block">
-                <p className="truncate text-xl font-bold leading-tight text-institutional lg:text-2xl">{nomeSite}</p>
-                <p className="mt-0.5 text-sm text-text-secondary">{subtitulo}</p>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-extrabold leading-tight text-institutional sm:text-xl lg:text-2xl">{nomeSite}</p>
+                <p className="truncate text-[10.5px] font-medium leading-tight tracking-[0.02em] text-text-secondary sm:mt-0.5 sm:text-[13px]">{subtitulo}</p>
               </div>
             </Link>
 
-            <div className="ml-auto flex items-center gap-2 sm:gap-4">
+            <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-4">
               <div className="hidden items-center gap-2 border-r border-border-subtle pr-4 text-right lg:flex">
                 <div>
                   <p className="text-sm font-semibold text-institutional">{dataHoje}</p>
@@ -181,7 +179,7 @@ export default function Header({ config, ultimaAtualizacao, horariosAtualizacao 
               </div>
 
               <div
-                className="flex items-center gap-2 px-1 py-2 text-institutional"
+                className="hidden items-center gap-2 px-1 py-2 text-institutional sm:flex"
                 title={`${condicao}${temperatura === null ? "" : `, ${temperatura}°C`}${fonteClima ? ` · Dados meteorológicos: ${fonteClima}` : ""}`}
                 aria-label={`${condicao} em Tefé${temperatura === null ? "" : `, ${temperatura} graus Celsius`}`}
               >
@@ -192,18 +190,25 @@ export default function Header({ config, ultimaAtualizacao, horariosAtualizacao 
                 </div>
               </div>
 
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="lg:hidden"
-                onClick={() => setMobileMenuOpen((open) => !open)}
-                aria-expanded={mobileMenuOpen}
-                aria-label={mobileMenuOpen ? "Fechar menu principal" : "Abrir menu principal"}
-                aria-controls="mobile-menu"
-              >
-                {mobileMenuOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
-              </Button>
+              <details className="group lg:hidden">
+                <summary className="flex h-10 w-10 cursor-pointer list-none items-center justify-center rounded-xl border border-digital/40 text-digital shadow-sm transition hover:bg-blue-50 [&::-webkit-details-marker]:hidden" aria-label="Abrir ou fechar menu principal">
+                  <Menu className="h-5 w-5 group-open:hidden" aria-hidden="true" />
+                  <X className="hidden h-5 w-5 group-open:block" aria-hidden="true" />
+                </summary>
+                <nav id="mobile-menu" className="fixed inset-x-0 top-[4.05rem] z-[70] max-h-[calc(100dvh-4.05rem)] overflow-y-auto border-t border-border-subtle bg-white p-3 shadow-[0_18px_38px_rgba(18,52,91,0.20)] sm:top-[6rem] sm:max-h-[calc(100dvh-6rem)]" aria-label="Menu mobile">
+                  <div className="mx-auto grid max-w-3xl grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    {menuItems.map((item) => {
+                      const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`)
+                      return (
+                        <Link key={item.href} href={hrefComAno(item.href, anoGlobal)} className={`flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold transition-colors ${isActive ? "bg-blue-50 text-institutional shadow-[inset_0_0_0_1px_rgba(22,119,184,0.12)]" : "bg-slate-50 text-text-secondary hover:bg-slate-100 hover:text-institutional"}`}>
+                          <item.icon className={`h-4 w-4 shrink-0 ${isActive ? "text-digital" : "text-slate-400"}`} aria-hidden="true" />
+                          {item.title}
+                        </Link>
+                      )
+                    })}
+                  </div>
+                </nav>
+              </details>
             </div>
           </div>
         </div>
@@ -216,28 +221,6 @@ export default function Header({ config, ultimaAtualizacao, horariosAtualizacao 
           </div>
         </nav>
 
-        {mobileMenuOpen && (
-          <nav id="mobile-menu" className="border-t border-border-subtle bg-white p-4 lg:hidden" aria-label="Menu mobile">
-            <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
-              {menuItems.map((item) => {
-                const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`)
-                return (
-                  <Link
-                    key={item.href}
-                    href={hrefComAno(item.href, anoGlobal)}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                      isActive ? "bg-blue-50 text-institutional" : "text-text-secondary hover:bg-slate-100 hover:text-institutional"
-                    }`}
-                  >
-                    <item.icon className={`h-4 w-4 shrink-0 ${isActive ? "text-digital" : "text-slate-400"}`} aria-hidden="true" />
-                    {item.title}
-                  </Link>
-                )
-              })}
-            </div>
-          </nav>
-        )}
       </header>
     </>
   )

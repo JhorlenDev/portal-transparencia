@@ -113,11 +113,13 @@ function agendar(): void {
 /** Configuracao efetiva do agendador, para o painel de monitoramento. */
 export function configuracaoAgendador(agora = new Date()) {
   const ativo = process.env.FIORILLI_SYNC_ENABLED === 'true'
+  const externo = process.env.FIORILLI_EXTERNAL_CRON === 'true'
   const horarios = parsearHorarios(process.env.FIORILLI_SYNC_HORARIO)
   const anosHistoricos = parsearAnos(process.env.FIORILLI_SYNC_ANOS_HISTORICOS)
   const proxima = proximaExecucao(agora, horarios)
   return {
     ativo,
+    modo: externo ? 'externo' : 'interno',
     horarios: horarios.map(formatarHorario),
     anosHistoricos,
     proximaExecucao: ativo ? proxima.quando.toISOString() : null,
@@ -128,6 +130,10 @@ export function configuracaoAgendador(agora = new Date()) {
 export function iniciarAgendadorFiorilli(): void {
   const atual = estado()
   if (atual.iniciado || process.env.FIORILLI_SYNC_ENABLED !== 'true') return
+  if (process.env.FIORILLI_EXTERNAL_CRON === 'true') {
+    console.log('[fiorilli] agendador interno desativado; sincronizacao horaria delegada ao cron externo')
+    return
+  }
 
   atual.iniciado = true
   agendar()

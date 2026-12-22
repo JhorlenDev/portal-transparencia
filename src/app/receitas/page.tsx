@@ -4,7 +4,7 @@ import { PageSkeleton } from "@/components/ui/skeletons"
 import { FilterBar } from "@/components/portal/filter-bar"
 import { Breadcrumbs } from "@/components/portal/breadcrumbs"
 import { StructuredData } from "@/components/portal/structured-data"
-import { getReceitasPage, getReceitasTipos, getReceitasStats, parsePaginationParams } from "@/lib/site-data"
+import { getReceitasOpcoesFiltros, getReceitasPage, getReceitasTipos, getReceitasStats, parsePaginationParams } from "@/lib/site-data"
 import { ReceitasContent } from "./receitas-client"
 
 export const dynamic = 'force-dynamic'
@@ -18,7 +18,7 @@ export async function generateMetadata() {
 }
 
 interface PageProps {
-  searchParams: Promise<{ q?: string; ano?: string; categoria?: string; tipo?: string; ordenar?: string; ordem?: string; fase?: 'previsto' | 'arrecadado' | 'excesso' | 'a_arrecadar'; page?: string; limit?: string }>
+  searchParams: Promise<{ q?: string; ano?: string; categoria?: string; tipo?: string; fonte?: string; origem?: string; faixa?: string; ordenar?: string; ordem?: string; fase?: 'previsto' | 'arrecadado' | 'excesso' | 'a_arrecadar'; page?: string; limit?: string }>
 }
 
 async function ReceitasWrapper({ searchParams }: PageProps) {
@@ -30,14 +30,16 @@ async function ReceitasWrapper({ searchParams }: PageProps) {
     search: params.q || undefined,
     categoria: params.categoria || undefined,
     tipo: params.tipo || undefined,
+    fonteRecurso: params.fonte || undefined,
+    origem: params.origem || undefined,
+    faixa: params.faixa || undefined,
     ordenar: params.ordenar || undefined,
     ordem: params.ordem || undefined,
-    fase: params.fase,
   }
   
   const [receitasPage, stats] = await Promise.all([
-    getReceitasPage(filters, parsePaginationParams(params)),
-    getReceitasStats(currentYear, filters.tipo)
+    getReceitasPage({ ...filters, fase: params.fase }, parsePaginationParams(params)),
+    getReceitasStats(currentYear, filters)
   ])
 
   return <ReceitasContent receitas={receitasPage.data} stats={stats} currentYear={currentYear} activePhase={params.fase} pagination={receitasPage.pagination} />
@@ -53,7 +55,9 @@ export default async function Receitas({ searchParams }: PageProps) {
   const currentYear = new Date().getFullYear()
   const years = Array.from({ length: 5 }, (_, i) => currentYear - i)
   const params = await searchParams
-  const tipos = (await getReceitasTipos(parseInt(params.ano || String(currentYear)))).filter((t) => t in NOMES_TIPOS)
+  const anoSelecionado = parseInt(params.ano || String(currentYear))
+  const [tiposDisponiveis, opcoes] = await Promise.all([getReceitasTipos(anoSelecionado), getReceitasOpcoesFiltros(anoSelecionado)])
+  const tipos = tiposDisponiveis.filter((t) => t in NOMES_TIPOS)
 
   return (
     <div className="portal-page portal-page--receitas container mx-auto px-4 py-8">
@@ -77,9 +81,13 @@ export default async function Receitas({ searchParams }: PageProps) {
             </div>
           </div>
         }
-        extras={tipos.length > 0 ? [
+        categories={opcoes.categorias}
+        extras={[
           { param: "tipo", label: "Receita orçamentária", options: tipos.map((t) => ({ value: t, label: NOMES_TIPOS[t] })) },
-        ] : []}
+          { param: "origem", label: "Origem", options: opcoes.origens, avancado: true },
+          { param: "fonte", label: "Fonte de recurso", options: opcoes.fontes, avancado: true },
+          { param: "faixa", label: "Valor arrecadado", options: opcoes.faixas, avancado: true },
+        ].filter((extra) => extra.options.length > 0)}
       />
 
       <StructuredData 

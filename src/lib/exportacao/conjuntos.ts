@@ -11,6 +11,7 @@ import {
   filtrosDiaria,
   filtrosLicitacao,
   filtrosReceita,
+  filtrosServidor,
   filtrosTransferencia,
 } from '@/lib/site-data'
 import type { Coluna } from './formatos'
@@ -19,6 +20,9 @@ export interface ParametrosExportacao {
   ano: number
   q?: string
   status?: string
+  vinculo?: string
+  lotacao?: string
+  cargo?: string
   categoria?: string
   orgao?: string
   credor?: string
@@ -28,6 +32,13 @@ export interface ParametrosExportacao {
   mes?: number
   favorecido?: string
   entidade?: string
+  elemento?: string
+  unidade?: string
+  funcao?: string
+  programa?: string
+  fonte?: string
+  faixa?: string
+  origem?: string
 }
 
 export interface Conjunto<T> {
@@ -55,7 +66,11 @@ export const CONJUNTOS: Record<string, Conjunto<unknown>> = {
   despesas: definir<Despesa>({
     arquivo: 'despesas',
     buscar: async (p) => prisma.despesa.findMany({
-      where: await filtrosDespesa({ exercicio: p.ano, search: p.q, categoria: p.categoria, orgao: p.orgao, credor: p.credor }),
+      where: await filtrosDespesa({
+        exercicio: p.ano, search: p.q, categoria: p.elemento || p.categoria, orgao: p.orgao, credor: p.credor,
+        mes: p.mes, unidade: p.unidade, funcao: p.funcao, programa: p.programa, fonteRecurso: p.fonte,
+        modalidade: p.modalidade, tipoEmpenho: p.tipo, faixa: p.faixa,
+      }),
       orderBy: [{ dataEmpenho: 'desc' }, { id: 'asc' }],
     }),
     colunas: [
@@ -88,7 +103,10 @@ export const CONJUNTOS: Record<string, Conjunto<unknown>> = {
   receitas: definir<Receita>({
     arquivo: 'receitas',
     buscar: async (p) => prisma.receita.findMany({
-      where: await filtrosReceita({ exercicio: p.ano, search: p.q, categoria: p.categoria, tipo: p.tipo }),
+      where: await filtrosReceita({
+        exercicio: p.ano, search: p.q, categoria: p.categoria, tipo: p.tipo,
+        fonteRecurso: p.fonte, origem: p.origem, faixa: p.faixa,
+      }),
       orderBy: [{ codigoNatureza: 'asc' }, { id: 'asc' }],
     }),
     colunas: [
@@ -155,12 +173,10 @@ export const CONJUNTOS: Record<string, Conjunto<unknown>> = {
 
   servidores: definir<Servidor>({
     arquivo: 'servidores',
-    buscar: (p) => {
-      const where: Prisma.ServidorWhereInput = { anoReferencia: p.ano }
-      if (p.q) where.OR = [{ nome: { contains: p.q } }, { matricula: { contains: p.q } }, { cargo: { contains: p.q } }]
-      if (p.status) where.vinculo = p.status
-      return prisma.servidor.findMany({ where, orderBy: [{ nome: 'asc' }, { id: 'asc' }] })
-    },
+    buscar: (p) => prisma.servidor.findMany({
+      where: filtrosServidor({ anoReferencia: p.ano, mesReferencia: p.mes, search: p.q, vinculo: p.vinculo ?? p.status, lotacao: p.lotacao, orgao: p.orgao, cargo: p.cargo }),
+      orderBy: [{ nome: 'asc' }, { id: 'asc' }],
+    }),
     colunas: [
       { titulo: 'Matrícula', valor: (r) => r.matricula },
       { titulo: 'Nome', valor: (r) => r.nome },

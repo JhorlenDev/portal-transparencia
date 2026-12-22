@@ -45,6 +45,9 @@ export async function GET(request: NextRequest) {
     ano: Number.isInteger(ano) ? ano : new Date().getFullYear(),
     q: texto('q'),
     status: texto('status'),
+    vinculo: texto('vinculo'),
+    lotacao: texto('lotacao'),
+    cargo: texto('cargo'),
     categoria: texto('categoria'),
     orgao: texto('orgao'),
     credor: texto('credor'),
@@ -54,6 +57,13 @@ export async function GET(request: NextRequest) {
     mes: Number.isInteger(mes) ? mes : undefined,
     favorecido: texto('favorecido'),
     entidade: texto('entidade'),
+    elemento: texto('elemento'),
+    unidade: texto('unidade'),
+    funcao: texto('funcao'),
+    programa: texto('programa'),
+    fonte: texto('fonte'),
+    faixa: texto('faixa'),
+    origem: texto('origem'),
   }
 
   try {

@@ -25,9 +25,10 @@ alteram empenhos antigos.
 Uma sincronização completa do ano corrente leva **cerca de 35 segundos**. Quase todo esse tempo
 é das despesas, porque a Fiorilli devolve o ano inteiro de uma vez.
 
-O agendador roda dentro do processo do Next (`src/instrumentation.ts`), igual ao backup e ao
-`acordar-cron`. Só liga com `FIORILLI_SYNC_ENABLED=true`. Duas sincronizações nunca rodam ao mesmo
-tempo: se uma já estiver em andamento, a outra é recusada.
+Em desenvolvimento, o agendador roda dentro do processo do Next (`src/instrumentation.ts`). Em
+produção Docker, o serviço independente `sync-cron` chama a rota protegida uma vez por hora. Isso
+evita depender de acessos ao portal ou do ciclo de vida do processo web. Só sincroniza com
+`FIORILLI_SYNC_ENABLED=true`; o lock da aplicação recusa execuções simultâneas.
 
 ---
 
