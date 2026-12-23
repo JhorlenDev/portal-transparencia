@@ -105,7 +105,7 @@ function assinatura(registros: FiorilliRegistro[]): string {
 }
 
 async function buscarReceitas(exercicio: number, opcoes: OpcoesChamada) {
-  const params = { ConectarExercicio: exercicio, ...periodoDoExercicio(exercicio), MostraDadosConsolidado: false }
+  const params = { ConectarExercicio: exercicio, ...periodoDoExercicio(exercicio) }
   const respostas = new Map<TipoReceita, FiorilliRegistro[]>()
   for (const [tipo, listagem] of LISTAGENS_RECEITA) {
     respostas.set(tipo, await buscarListagem('Receitas', listagem, params, opcoes))
@@ -133,7 +133,6 @@ export async function sincronizarReceitas(
     const atual = await buscarListagem('Receitas', 'ReceitaOrcamentaria', {
       ConectarExercicio: anoCorrente,
       ...periodoDoExercicio(anoCorrente),
-      MostraDadosConsolidado: false,
     }, opcoes)
     if (assinatura(atual) === assinatura(orcamentaria)) {
       return {

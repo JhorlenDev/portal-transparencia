@@ -270,7 +270,7 @@ async function testarCliente() {
       igual(dados.length, 1, 'registros')
       igual(dados[0].CODIGO, '1', 'campo')
       const chamada = servidor.chamadas[0]
-      verificar(chamada.includes('Listagem=DespesasPorOrgao&ConectarExercicio=2025&Empresa=1&Ano=2025'), chamada)
+      verificar(chamada.includes('Listagem=DespesasPorOrgao&ConectarExercicio=2025&Empresa=1&MostraDadosConsolidado=True&Ano=2025'), chamada)
     })
 
     await teste('params sobrescrevem ConectarExercicio e Empresa', async () => {

@@ -105,7 +105,6 @@ export async function sincronizarContratos(exercicio: number, opcoes: OpcoesCham
   const registros = await buscarListagem('LicitacoesEContratos', 'Contratos', {
     ConectarExercicio: exercicio,
     Ano: exercicio,
-    MostraDadosConsolidado: false,
     ContratosApenasPublicados: false,
   }, opcoes)
 

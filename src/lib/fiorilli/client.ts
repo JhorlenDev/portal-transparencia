@@ -98,8 +98,8 @@ function deveRepetir(status: number | null): boolean {
 }
 
 /**
- * Busca uma listagem e devolve o array de registros. `ConectarExercicio` e `Empresa` vem da
- * configuracao quando nao forem passados em `params`.
+ * Busca uma listagem e devolve o array de registros. `ConectarExercicio`, `Empresa` e
+ * `MostraDadosConsolidado` vem da configuracao quando nao forem passados em `params`.
  */
 export async function buscarListagem(
   modulo: FiorilliModulo,
@@ -113,6 +113,7 @@ export async function buscarListagem(
   const url = montarUrl(config.baseUrl, modulo, listagem, {
     ConectarExercicio: config.exercicio,
     Empresa: config.empresa,
+    MostraDadosConsolidado: config.consolidado,
     ...params,
   })
 

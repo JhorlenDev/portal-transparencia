@@ -57,7 +57,6 @@ export function mapearTransferencia(
 export async function sincronizarTransferencias(exercicio: number, opcoes: OpcoesChamada = {}): Promise<ResultadoModulo> {
   const registros = await buscarListagem('Transferencias', 'Transf', {
     ConectarExercicio: exercicio,
-    MostraDadosConsolidado: false,
   }, opcoes)
 
   const chaves = chavesTransferencias(registros, exercicio)

@@ -70,7 +70,6 @@ export async function sincronizarLicitacoes(exercicio: number, opcoes: OpcoesCha
   const registros = await buscarListagem('LicitacoesEContratos', 'Licitacoes', {
     ConectarExercicio: exercicio,
     Ano: exercicio,
-    MostraDadosConsolidado: false,
   }, opcoes)
 
   const linhas: Array<Linha<DadosLicitacao>> = []

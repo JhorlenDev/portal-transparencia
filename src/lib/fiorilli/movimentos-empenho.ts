@@ -7,9 +7,11 @@
  * - O periodo e IDButton=lnkDespesasPor_NotaEmpenho sao obrigatorios; sem eles, HTTP 500.
  * - Empenhos_Pago_ComOrdemPagto traz cada pagamento com ordem, parcela, desconto e valor pago.
  * - ItensEmpenhoPorNumeroEmpenho veio vazio em todos os testes, por isso nao e consultado.
+ * - So funciona para empenhos da entidade conectada (Empresa 1, Prefeitura); ver MovimentosIndisponiveisError.
  */
 
-import { buscarListagem, periodoDoExercicio, type OpcoesChamada } from './client'
+import { buscarListagem, periodoDoExercicio, type FiorilliRegistro, type OpcoesChamada } from './client'
+import { getFiorilliConfig } from './config'
 import { limparTexto, parseData, parseInteiro, parseMoney } from './parse'
 
 export interface Liquidacao {
@@ -39,6 +41,20 @@ export interface EmpenhoConsulta {
   numeroEmpenho: string
   tipoEmpenho: string
   empresa: string
+  /** Chave interna do empenho (PKEMP); filtra a resposta para nao misturar outro com o mesmo numero. */
+  pkemp?: string | null
+}
+
+/**
+ * A API so detalha liquidacoes e pagamentos de empenhos da entidade conectada (FIORILLI_DEFAULT_EMPRESA):
+ * para Fundos, Camara e SAAE ela responde HTTP 500, e o consolidado devolve o empenho de mesmo
+ * numero da Prefeitura. Nesses casos a pagina mostra so os totais, que vem da sincronizacao.
+ */
+export class MovimentosIndisponiveisError extends Error {
+  constructor(empresa: string) {
+    super(`Movimentos de empenho indisponiveis na API para a entidade ${empresa}`)
+    this.name = 'MovimentosIndisponiveisError'
+  }
 }
 
 const VALIDADE_MS = 10 * 60 * 1000
@@ -60,6 +76,10 @@ export async function buscarMovimentosEmpenho(
   empenho: EmpenhoConsulta,
   opcoes: OpcoesChamada = {}
 ): Promise<MovimentosEmpenho> {
+  if (String(empenho.empresa) !== String(getFiorilliConfig().empresa)) {
+    throw new MovimentosIndisponiveisError(empenho.empresa)
+  }
+
   const chave = [empenho.empresa, empenho.exercicio, empenho.numeroEmpenho, empenho.tipoEmpenho].join('-')
   const guardado = cache().get(chave)
   if (guardado && Date.now() - guardado.consultadoEm.getTime() < VALIDADE_MS) return guardado
@@ -70,16 +90,21 @@ export async function buscarMovimentosEmpenho(
     intNumeroEmpenho: empenho.numeroEmpenho,
     strTipoEmpenho: empenho.tipoEmpenho,
     ...periodoDoExercicio(empenho.exercicio),
+    // Explicito: com o consolidado a API mistura empenhos de mesmo numero de outras entidades.
     MostraDadosConsolidado: false,
     IDButton: 'lnkDespesasPor_NotaEmpenho',
   }
   // Quem espera e uma pessoa com a pagina aberta: pouco tempo e uma unica nova tentativa.
   const chamada: OpcoesChamada = { ...opcoes, config: { timeoutMs: 15_000, maxRetries: 1, ...opcoes.config } }
 
-  const [liquidados, ordens] = await Promise.all([
+  const [todosLiquidados, todasOrdens] = await Promise.all([
     buscarListagem('Despesas', 'EmpenhosDespesas_Liquidado_PorNumeroEmpenho', params, chamada),
     buscarListagem('Despesas', 'Empenhos_Pago_ComOrdemPagto_PorNumeroEmpenho', params, chamada),
   ])
+  const pkemp = empenho.pkemp?.trim()
+  const doEmpenho = (r: FiorilliRegistro) => !pkemp || !limparTexto(r.PKEMP) || limparTexto(r.PKEMP) === pkemp
+  const liquidados = todosLiquidados.filter(doEmpenho)
+  const ordens = todasOrdens.filter(doEmpenho)
 
   const movimentos: MovimentosEmpenho = {
     liquidacoes: ordenarPorData(liquidados.map((r) => ({

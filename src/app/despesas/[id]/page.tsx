@@ -6,7 +6,7 @@ import { Breadcrumbs } from "@/components/portal/breadcrumbs"
 import { CabecalhoDetalhe, Campo, Campos, ListaAnexos, Nota, Resumo, Secao, Selo, TABELA, TextoLongo, Voltar, classeDetalhe, formatarData, formatarMoeda } from "@/components/portal/detalhe"
 import { StructuredData } from "@/components/portal/structured-data"
 import { getDespesaDetalhe } from "@/lib/site-data"
-import { buscarMovimentosEmpenho } from "@/lib/fiorilli/movimentos-empenho"
+import { MovimentosIndisponiveisError, buscarMovimentosEmpenho } from "@/lib/fiorilli/movimentos-empenho"
 
 export const dynamic = 'force-dynamic'
 
@@ -46,8 +46,18 @@ async function Movimentacao({ despesa }: { despesa: Despesa }) {
       numeroEmpenho: despesa.numeroEmpenho,
       tipoEmpenho: despesa.tipoEmpenho!,
       empresa: payload.EMPRESA ?? '1',
+      pkemp: payload.PKEMP,
     })
-  } catch {
+  } catch (erro) {
+    if (erro instanceof MovimentosIndisponiveisError) {
+      return (
+        <p className="flex items-start gap-2 rounded-lg bg-slate-50 px-3 py-2.5 text-[13px] text-slate-600">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+          O sistema contábil só disponibiliza o histórico detalhado de liquidações e pagamentos dos empenhos da Prefeitura.
+          Os valores empenhado, liquidado e pago desta despesa, mostrados acima, estão atualizados.
+        </p>
+      )
+    }
     return (
       <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2.5 text-[13px] text-amber-800">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />

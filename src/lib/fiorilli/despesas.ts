@@ -140,7 +140,7 @@ export function conferirComTotaisPorOrgao(
 }
 
 export async function sincronizarDespesas(exercicio: number, opcoes: OpcoesChamada = {}): Promise<ResultadoModulo> {
-  const params = { ConectarExercicio: exercicio, ...periodoDoExercicio(exercicio), MostraDadosConsolidado: false }
+  const params = { ConectarExercicio: exercicio, ...periodoDoExercicio(exercicio) }
 
   const totaisPorOrgao = await buscarListagem('Despesas', 'DespesasPorOrgao', params, opcoes)
   const registros = await buscarListagem('Despesas', 'DespesasGerais', {

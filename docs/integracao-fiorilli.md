@@ -57,6 +57,7 @@ Variáveis de ambiente (veja também o [.env.example](../.env.example)):
 | `FIORILLI_SYNC_ANOS_HISTORICOS` | vazio | anos recarregados aos domingos, ex. `2022,2023,2024,2025` |
 | `FIORILLI_BASE_URL` | URL de Tefé | endereço da API |
 | `FIORILLI_DEFAULT_EMPRESA` | `1` | código da entidade na Fiorilli |
+| `FIORILLI_CONSOLIDADO` | `true` | traz todas as entidades do município (Prefeitura, Fundo Municipal de Saúde, Fundo Municipal de Educação, Câmara, SAAE...). Com `false`, só a entidade `FIORILLI_DEFAULT_EMPRESA` — e a folha da Saúde e da Educação fica de fora. O detalhe de liquidações/pagamentos de um empenho só existe na API para a entidade conectada; para as demais a página mostra só os totais. |
 | `FIORILLI_TIMEOUT_MS` | `30000` | tempo limite de cada chamada (as despesas usam 180 s) |
 | `FIORILLI_MAX_RETRIES` | `3` | novas tentativas em caso de falha (espera 1 s, 3 s e 9 s) |
 

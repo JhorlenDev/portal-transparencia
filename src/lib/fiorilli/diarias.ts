@@ -51,7 +51,6 @@ export async function sincronizarDiarias(exercicio: number, opcoes: OpcoesChamad
   const registros = await buscarListagem('Despesas', 'Diarias', {
     ConectarExercicio: exercicio,
     ...periodoDoExercicio(exercicio),
-    MostraDadosConsolidado: false,
   }, opcoes)
 
   const linhas: Array<Linha<DadosDiaria>> = []

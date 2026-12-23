@@ -398,6 +398,175 @@ export async function getSiteStats(ano = new Date().getFullYear()): Promise<Site
   }
 }
 
+/** Uma linha de resumo: rotulo + valor (e, quando faz sentido, a quantidade de registros). */
+export interface ItemResumo { rotulo: string; valor: number; quantidade?: number }
+
+/** Agrupa, ordena do maior para o menor e junta a cauda em "Outros". */
+function topComOutros(itens: ItemResumo[], limite: number, rotuloOutros = 'Outros'): ItemResumo[] {
+  const ordenados = itens.filter((i) => i.valor !== 0 || (i.quantidade ?? 0) > 0).sort((a, b) => b.valor - a.valor)
+  if (ordenados.length <= limite + 1) return ordenados
+  const cauda = ordenados.slice(limite)
+  return [
+    ...ordenados.slice(0, limite),
+    { rotulo: rotuloOutros, valor: cauda.reduce((t, i) => t + i.valor, 0), quantidade: cauda.reduce((t, i) => t + (i.quantidade ?? 0), 0) },
+  ]
+}
+
+/** "SECRETARIA MUNICIPAL DE SAUDE" -> "Secretaria Municipal De Saude" so quando o texto vem todo em caixa alta. */
+function capitalizar(texto: string) {
+  const limpo = texto.trim().replace(/[.]$/, '')
+  if (limpo !== limpo.toLocaleUpperCase('pt-BR')) return limpo
+  const minusculas = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o', 'em', 'para', 'por', 'com'])
+  return limpo.toLocaleLowerCase('pt-BR').split(/\s+/).map((palavra, i) => {
+    if (i > 0 && minusculas.has(palavra)) return palavra
+    if (/^(sus|fundeb|fnde|saae|fpm|icms|ipva|iptu|itbi|issqn|irrf|cide|fep|ii|iii|iv)$/i.test(palavra.replace(/[^a-z]/gi, ''))) return palavra.toLocaleUpperCase('pt-BR')
+    return palavra.charAt(0).toLocaleUpperCase('pt-BR') + palavra.slice(1)
+  }).join(' ')
+}
+
+/** 3 primeiros digitos da natureza da receita -> nome para o cidadao (ementario da STN). */
+const ORIGENS_RECEITA: Record<string, string> = {
+  '111': 'Impostos municipais (IPTU, ISS, ITBI...)',
+  '112': 'Taxas municipais',
+  '113': 'Contribuição de melhoria',
+  '121': 'Contribuições sociais',
+  '132': 'Rendimentos de aplicações financeiras',
+  '136': 'Cessão de direitos',
+  '161': 'Serviços prestados (água e esgoto e outros)',
+  '171': 'Repasses da União (FPM, SUS, FNDE...)',
+  '172': 'Repasses do Estado (ICMS, IPVA, SUS...)',
+  '175': 'FUNDEB',
+  '176': 'Transferências de convênios',
+  '192': 'Indenizações e ressarcimentos',
+  '199': 'Outras receitas correntes',
+  '221': 'Venda de bens',
+  '241': 'Repasses da União para obras e equipamentos',
+  '242': 'Repasses do Estado para obras e equipamentos',
+}
+
+const TIPOS_DESPESA: Array<{ prefixos: string[]; rotulo: string }> = [
+  { prefixos: ['3.1'], rotulo: 'Folha de pessoal e encargos' },
+  { prefixos: ['3.3'], rotulo: 'Serviços, materiais e manutenção' },
+  { prefixos: ['4.4', '4.5'], rotulo: 'Obras e equipamentos' },
+  { prefixos: ['3.2', '4.6'], rotulo: 'Dívida (juros e parcelas)' },
+]
+
+/** Resumos dos cards da pagina inicial: para onde foi (e de onde veio) o dinheiro do exercicio. */
+export async function getResumoCards(ano: number) {
+  const [despesasWhere, receitasWhere, licitacoesWhere, contratosWhere] = await Promise.all([
+    despesasVisiveis(), receitasVisiveis(), licitacoesVisiveis(), contratosVisiveis(),
+  ])
+  const despesaBase: Prisma.DespesaWhereInput = { exercicio: ano, AND: [despesasWhere] }
+  const contratoBase: Prisma.ContratoWhereInput = { ano, status: 'vigente', AND: [contratosWhere] }
+
+  const [
+    despesaTotais, porElemento, porFuncao, porOrgao, fornecedores,
+    receitaLinhas, receitaNiveis3,
+    licPorModalidade, licPorStatus,
+    contratoTotais, contratoPorOrgao, contratoFornecedores,
+  ] = await Promise.all([
+    prisma.despesa.aggregate({ where: despesaBase, _sum: { valorEmpenhado: true, valorLiquidado: true, valorPago: true }, _count: true }),
+    prisma.despesa.groupBy({ by: ['elementoDespesa'], where: despesaBase, _sum: { valorEmpenhado: true } }),
+    prisma.despesa.groupBy({ by: ['funcao'], where: despesaBase, _sum: { valorEmpenhado: true } }),
+    prisma.despesa.groupBy({ by: ['orgaoNome'], where: despesaBase, _sum: { valorEmpenhado: true } }),
+    // Fornecedores: fora a folha (no grupo 3.1 o "credor" sao os proprios servidores).
+    prisma.despesa.groupBy({
+      by: ['credorNome'],
+      where: { ...despesaBase, credorNome: { not: null }, NOT: { elementoDespesa: { startsWith: '3.1' } } },
+      _sum: { valorEmpenhado: true },
+      _count: true,
+      orderBy: { _sum: { valorEmpenhado: 'desc' } },
+      take: 6,
+    }),
+    prisma.receita.findMany({
+      where: { exercicio: ano, AND: [receitasWhere] },
+      select: { codigoNatureza: true, naturezaReceita: true, valorArrecadado: true, valorPrevisto: true, payload: true },
+    }),
+    prisma.receita.findMany({ where: { exercicio: ano, nivel: 3 }, select: { codigoNatureza: true, naturezaReceita: true } }),
+    prisma.licitacao.groupBy({ by: ['modalidade'], where: { ano, AND: [licitacoesWhere] }, _count: true }),
+    prisma.licitacao.groupBy({ by: ['status'], where: { ano, AND: [licitacoesWhere] }, _count: true }),
+    prisma.contrato.aggregate({ where: contratoBase, _sum: { valorAtual: true, valorInicial: true }, _count: true }),
+    prisma.contrato.groupBy({ by: ['orgaoNome'], where: contratoBase, _sum: { valorAtual: true }, _count: true }),
+    prisma.contrato.groupBy({
+      by: ['contratadoNome'],
+      where: contratoBase,
+      _sum: { valorAtual: true },
+      _count: true,
+      orderBy: { _sum: { valorAtual: 'desc' } },
+      take: 6,
+    }),
+  ])
+
+  // Despesas por tipo (grupo da natureza: 3.1 pessoal, 3.3 custeio, 4.4 investimentos...).
+  const porTipo = new Map<string, number>()
+  for (const g of porElemento) {
+    const tipo = TIPOS_DESPESA.find((t) => t.prefixos.some((p) => g.elementoDespesa?.startsWith(p)))?.rotulo ?? 'Outras despesas'
+    porTipo.set(tipo, (porTipo.get(tipo) ?? 0) + (g._sum.valorEmpenhado ?? 0))
+  }
+
+  // Receitas por origem (3o nivel da natureza). Os mais comuns ganham nome simples; o resto usa o da contabilidade.
+  const nomesOrigem = new Map<string, string>(Object.entries(ORIGENS_RECEITA))
+  for (const n of receitaNiveis3) {
+    const chave = n.codigoNatureza.slice(0, 3)
+    if (!nomesOrigem.has(chave)) nomesOrigem.set(chave, capitalizar(n.naturezaReceita))
+  }
+  const origem = new Map<string, number>()
+  const entidade = new Map<string, number>()
+  let arrecadado = 0
+  let previsto = 0
+  for (const r of receitaLinhas) {
+    arrecadado += r.valorArrecadado
+    previsto += r.valorPrevisto
+    const prefixo = r.codigoNatureza.slice(0, 3)
+    const nome = prefixo.startsWith('9') ? 'Deduções para formar o FUNDEB' : nomesOrigem.get(prefixo) ?? 'Outras receitas'
+    origem.set(nome, (origem.get(nome) ?? 0) + r.valorArrecadado)
+    const empresa = (r.payload as Record<string, unknown> | null)?.EMPRESANOME
+    const nomeEntidade = typeof empresa === 'string' && empresa.trim() ? capitalizar(empresa) : 'Prefeitura Municipal de Tefé'
+    entidade.set(nomeEntidade, (entidade.get(nomeEntidade) ?? 0) + r.valorArrecadado)
+  }
+  const maioresReceitas = [...receitaLinhas]
+    .sort((a, b) => b.valorArrecadado - a.valorArrecadado)
+    .slice(0, 6)
+    .map((r) => ({ rotulo: capitalizar(r.naturezaReceita), valor: r.valorArrecadado }))
+
+  const deMapa = (mapa: Map<string, number>): ItemResumo[] => [...mapa].map(([rotulo, valor]) => ({ rotulo, valor }))
+  const deducoes = deMapa(origem).filter((i) => i.valor < 0)
+
+  return {
+    ano,
+    despesas: {
+      empenhado: despesaTotais._sum.valorEmpenhado ?? 0,
+      liquidado: despesaTotais._sum.valorLiquidado ?? 0,
+      pago: despesaTotais._sum.valorPago ?? 0,
+      empenhos: despesaTotais._count,
+      porTipo: topComOutros(deMapa(porTipo), 5),
+      porArea: topComOutros(porFuncao.map((g) => ({ rotulo: g.funcao ? capitalizar(g.funcao) : 'Não informada', valor: g._sum.valorEmpenhado ?? 0 })), 6, 'Outras áreas'),
+      porOrgao: topComOutros(porOrgao.map((g) => ({ rotulo: g.orgaoNome ? capitalizar(g.orgaoNome) : 'Não informado', valor: g._sum.valorEmpenhado ?? 0 })), 6, 'Outros órgãos'),
+      fornecedores: fornecedores.map((g) => ({ rotulo: capitalizar(g.credorNome ?? ''), valor: g._sum.valorEmpenhado ?? 0, quantidade: g._count })),
+    },
+    receitas: {
+      arrecadado,
+      previsto,
+      porOrigem: [...topComOutros(deMapa(origem).filter((i) => i.valor > 0), 6, 'Outras receitas'), ...deducoes],
+      porEntidade: topComOutros(deMapa(entidade), 5, 'Outras entidades'),
+      maiores: maioresReceitas,
+    },
+    licitacoes: {
+      total: licPorStatus.reduce((t, g) => t + g._count, 0),
+      porModalidade: topComOutros(licPorModalidade.map((g) => ({ rotulo: capitalizar(g.modalidade || 'Não informada'), valor: g._count, quantidade: g._count })), 6, 'Outras modalidades'),
+      porStatus: licPorStatus.map((g) => ({ rotulo: g.status, valor: g._count, quantidade: g._count })).sort((a, b) => b.valor - a.valor),
+    },
+    contratos: {
+      total: contratoTotais._count,
+      valor: contratoTotais._sum.valorAtual ?? contratoTotais._sum.valorInicial ?? 0,
+      porOrgao: topComOutros(contratoPorOrgao.map((g) => ({ rotulo: g.orgaoNome ? capitalizar(g.orgaoNome) : 'Não informado', valor: g._sum.valorAtual ?? 0, quantidade: g._count })), 5, 'Outros órgãos'),
+      fornecedores: contratoFornecedores.map((g) => ({ rotulo: capitalizar(g.contratadoNome), valor: g._sum.valorAtual ?? 0, quantidade: g._count })),
+    },
+  }
+}
+
+export type ResumoCards = Awaited<ReturnType<typeof getResumoCards>>
+
 export async function getLatestDespesas(limit = 5, ano?: number) {
   return prisma.despesa.findMany({
     where: { exercicio: ano, AND: [await despesasVisiveis()] },

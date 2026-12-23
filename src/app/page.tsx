@@ -4,7 +4,8 @@ import { Search, DollarSign, Scale, FileText, Users, HandCoins, MessageSquare, D
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { getSiteConfig, getSiteStats, getLatestDespesas, getLatestReceitas, getLatestLicitacoes, getGlobalAvailableYears } from "@/lib/site-data"
+import { getSiteConfig, getSiteStats, getLatestDespesas, getLatestReceitas, getLatestLicitacoes, getGlobalAvailableYears, getResumoCards } from "@/lib/site-data"
+import { CardsResumo } from "@/components/portal/cards-resumo"
 import { GlobalYearSelector } from "@/components/portal/global-year-selector"
 
 const quickLinks = [
@@ -51,68 +52,14 @@ export default async function Home({ searchParams }: HomeProps) {
   const currentYear = Number.isInteger(anoInformado) && availableYears.includes(anoInformado) ? anoInformado : new Date().getFullYear()
   const mesAtual = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'America/Manaus' }).format(new Date())
   const mesAtualFormatado = mesAtual.charAt(0).toLocaleUpperCase('pt-BR') + mesAtual.slice(1)
-  const [siteConfig, stats, latestDespesas, latestReceitas, latestLicitacoes] = await Promise.all([
+  const [siteConfig, stats, latestDespesas, latestReceitas, latestLicitacoes, resumoCards] = await Promise.all([
     getSiteConfig(),
     getSiteStats(currentYear),
     getLatestDespesas(3, currentYear),
     getLatestReceitas(3, currentYear),
     getLatestLicitacoes(3, currentYear),
+    getResumoCards(currentYear),
   ])
-
-  const heroStats = [
-    {
-      label: `Receitas ${currentYear}`,
-      value: formatCurrency(stats.totalReceitas),
-      href: `/receitas?ano=${currentYear}`,
-      icon: TrendingUp,
-      iconBackground: "var(--amazon-green)",
-      iconColor: "#ffffff",
-      background: "linear-gradient(135deg, #ffffff 58%, #e8f6f0 100%)",
-      color: "var(--amazon-green)",
-      cardClass: "bg-white",
-      labelClass: "text-amazon",
-      valueClass: "text-amazon",
-    },
-    {
-      label: `Despesas ${currentYear}`,
-      value: formatCurrency(stats.totalDespesas),
-      href: `/despesas?ano=${currentYear}`,
-      icon: WalletCards,
-      iconBackground: "#b42318",
-      iconColor: "#ffffff",
-      background: "linear-gradient(135deg, #ffffff 58%, #fdebea 100%)",
-      color: "#b42318",
-      cardClass: "bg-white",
-      labelClass: "text-[var(--expense-red)]",
-      valueClass: "text-[var(--expense-red)]",
-    },
-    {
-      label: `Licitações ${currentYear}`,
-      value: stats.totalLicitacoes.toLocaleString("pt-BR"),
-      href: `/licitacoes?ano=${currentYear}`,
-      icon: Scale,
-      iconBackground: "var(--institutional-gold)",
-      iconColor: "var(--institutional-blue)",
-      background: "linear-gradient(135deg, #ffffff 58%, #fff5d9 100%)",
-      color: "#9d721f",
-      cardClass: "bg-white",
-      labelClass: "text-amber-700",
-      valueClass: "text-amber-700",
-    },
-    {
-      label: `Contratos ativos ${currentYear}`,
-      value: stats.totalContratos.toLocaleString("pt-BR"),
-      href: `/contratos?ano=${currentYear}`,
-      icon: FileCheck2,
-      iconBackground: "var(--digital-blue)",
-      iconColor: "#ffffff",
-      background: "linear-gradient(135deg, #ffffff 58%, #e7f3fa 100%)",
-      color: "var(--digital-blue)",
-      cardClass: "bg-white",
-      labelClass: "text-digital",
-      valueClass: "text-digital",
-    },
-  ]
 
   return (
     <div>
@@ -153,34 +100,11 @@ export default async function Home({ searchParams }: HomeProps) {
               </div>
           </form>
 
-          <div className="mt-2 grid grid-cols-2 gap-1.5 text-left sm:mt-5 sm:gap-3 lg:grid-cols-4">
-              {heroStats.map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  aria-label={`Acessar ${item.label}: ${item.value}`}
-                  className={`group relative flex min-w-0 items-center gap-1.5 overflow-hidden rounded-xl p-2 shadow-[0_5px_14px_rgba(6,24,44,0.13)] outline-none transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_16px_34px_rgba(6,24,44,0.20)] focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-institutional sm:gap-3 sm:rounded-2xl sm:p-4 ${item.cardClass}`}
-                  style={{ background: item.background }}
-                >
-                  <span
-                    className="pointer-events-none absolute -right-7 -top-8 h-20 w-20 rounded-full opacity-[0.09] transition-transform duration-300 group-hover:scale-125"
-                    style={{ backgroundColor: item.iconBackground }}
-                    aria-hidden="true"
-                  />
-                  <div
-                    className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg shadow-[0_3px_8px_rgba(6,24,44,0.14)] transition-transform duration-200 group-hover:scale-105 sm:h-12 sm:w-12 sm:rounded-xl sm:shadow-[0_6px_14px_rgba(6,24,44,0.18)]"
-                    style={{ backgroundColor: item.iconBackground, color: item.iconColor }}
-                    aria-hidden="true"
-                  >
-                    <item.icon className="h-3.5 w-3.5 sm:h-6 sm:w-6" strokeWidth={2.2} />
-                  </div>
-                  <div className="relative min-w-0">
-                    <p className={`line-clamp-1 text-[8px] font-bold uppercase leading-3 tracking-[0.03em] sm:text-[11px] sm:tracking-[0.06em] ${item.labelClass}`} style={{ color: item.color }}>{item.label}</p>
-                    <p className={`mt-0.5 truncate text-[13px] font-extrabold tracking-[-0.035em] sm:text-xl ${item.valueClass}`} style={{ color: item.color }}>{item.value}</p>
-                  </div>
-                </Link>
-              ))}
-          </div>
+          <CardsResumo
+            ano={currentYear}
+            valores={{ receitas: stats.totalReceitas, despesas: stats.totalDespesas, licitacoes: stats.totalLicitacoes, contratos: stats.totalContratos }}
+            resumo={resumoCards}
+          />
         </div>
       </section>
 

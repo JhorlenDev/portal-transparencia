@@ -6,6 +6,11 @@ export interface FiorilliConfig {
   exercicio: number
   timeoutMs: number
   maxRetries: number
+  /**
+   * Dados consolidados do municipio (Prefeitura + Fundos de Saude e Educacao, Camara, SAAE...).
+   * Sem isso a API devolve so a entidade `empresa`, e a folha da Educacao e da Saude fica de fora.
+   */
+  consolidado: boolean
 }
 
 const BASE_URL_PADRAO = 'https://tefe.dcsistemasweb.app.br:851/transparencia/VersaoJson'
@@ -23,5 +28,6 @@ export function getFiorilliConfig(): FiorilliConfig {
     exercicio: inteiroPositivo(process.env.FIORILLI_CONECTAR_EXERCICIO, new Date().getFullYear()),
     timeoutMs: inteiroPositivo(process.env.FIORILLI_TIMEOUT_MS, 30_000),
     maxRetries: inteiroPositivo(process.env.FIORILLI_MAX_RETRIES, 3),
+    consolidado: !/^(false|0|nao|não)$/i.test(process.env.FIORILLI_CONSOLIDADO?.trim() ?? ''),
   }
 }

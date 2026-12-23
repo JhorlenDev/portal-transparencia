@@ -25,15 +25,15 @@ export async function verificarSaude(agora = new Date()): Promise<SaudeListagem[
   const local = agoraEmManaus(agora)
   const ano = local.getUTCFullYear()
   const mes = local.getUTCMonth() + 1
-  const periodo = { ...periodoDoMes(ano, mes), MostraDadosConsolidado: false }
+  const periodo = { ...periodoDoMes(ano, mes) }
 
   const alvos: Array<[FiorilliModulo, string, FiorilliParams, boolean]> = [
     ['Despesas', 'DespesasPorOrgao', periodo, true],
     ['Despesas', 'Diarias', periodo, true],
     ['Receitas', 'ReceitaOrcamentaria', periodo, true],
-    ['LicitacoesEContratos', 'Licitacoes', { Ano: ano, MostraDadosConsolidado: false }, true],
-    ['LicitacoesEContratos', 'Contratos', { Ano: ano, MostraDadosConsolidado: false, ContratosApenasPublicados: false }, true],
-    ['Transferencias', 'Transf', { MostraDadosConsolidado: false }, true],
+    ['LicitacoesEContratos', 'Licitacoes', { Ano: ano }, true],
+    ['LicitacoesEContratos', 'Contratos', { Ano: ano, ContratosApenasPublicados: false }, true],
+    ['Transferencias', 'Transf', {}, true],
     ['Pessoal', 'Servidores', { Ano: ano, MesFinalPeriodo: String(mes).padStart(2, '0') }, false],
   ]
 
